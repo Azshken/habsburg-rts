@@ -158,7 +158,7 @@ func _draw_label(reg: Regiment, center: Vector2, ranks: int) -> void:
 			"%d/%d men   morale %d" % [reg.soldiers, reg.stats.starting_soldiers, maxi(0, roundi(reg.morale))],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.92, 0.92, 0.88))
 	draw_rect(Rect2(bar_pos, Vector2(bar_w, 7.0)), Color(0, 0, 0, 0.55))
-	var frac := clampf(reg.morale / reg.stats.morale_max, 0.0, 1.0)
+	var frac := clampf(reg.morale / reg.morale_max(), 0.0, 1.0)
 	var bar_color := Color(0.25, 0.8, 0.35)
 	if frac <= 0.6:
 		bar_color = Color(0.9, 0.75, 0.2)

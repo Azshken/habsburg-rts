@@ -48,7 +48,14 @@ func _test_march_moves_and_arrives() -> void:
 	b.player.issue_move(target)
 	_check(b.player.marching, "move order sets marching")
 	var t := _march_until_arrived(b)
-	_check(t > 30.0, "marching 50 m takes about 33 s at 1.5 m/s")
+	# Rule-based: march time tracks distance / march speed from data/ (within
+	# one arrival epsilon and a tick of quantization), so the check survives a
+	# speed change in data/ instead of asserting the old 1.5 m/s constant.
+	var speed := b.player.stats.march_speed_mps
+	var expected_s := 50.0 / speed
+	_check(t >= expected_s - Regiment.ARRIVE_EPSILON_M / speed - Battle.TICK \
+			and t <= expected_s + Battle.TICK, \
+			"marching 50 m takes about %.1f s at %.1f m/s (data/)" % [expected_s, speed])
 	_check(not b.player.marching, "regiment halts on arrival")
 	_check(b.player.pos.distance_to(target) <= Regiment.ARRIVE_EPSILON_M, "ends at the destination")
 	_check(is_equal_approx(b.distance_m, 250.0), "distance to enemy closed to 250 m")

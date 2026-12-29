@@ -8,7 +8,12 @@ var _failures := 0
 
 func _initialize() -> void:
 	_test_hit_formula()
+	_test_morale_max_formula()
 	_test_morale_and_rout()
+	_test_drain_front_flank_rear()
+	_test_regen_caps_at_max()
+	_test_rally()
+	_test_end_conditions()
 	_test_reload_gate()
 	_test_range_gate()
 	_test_hold_fire_loses()
@@ -46,25 +51,166 @@ func _test_hit_formula() -> void:
 		b.player.reload_left = 0.0
 		b.player.soldiers = 120
 		b.enemy.soldiers = 120
-		b.enemy.morale = 100.0
+		b.enemy.morale = b.enemy.morale_max()
 		b.enemy.routed = false
 		var hits := b.player.fire_volley(b.enemy, 100.0, b.rng)
 		_check(hits >= 21 and hits <= 39, "hits %d outside [21, 39] at 100 m" % hits)
-	# bookkeeping: soldiers and morale drop exactly by the hits
+	# bookkeeping: soldiers and morale drop exactly by the hits (front attack)
 	var b2 := Battle.make(100.0)
+	var before := b2.enemy.morale
 	var h := b2.player.fire_volley(b2.enemy, 100.0, b2.rng)
 	_check(b2.enemy.soldiers == 120 - h, "soldiers dropped by hits")
-	_check(is_equal_approx(b2.enemy.morale, 100.0 - h * 1.5), "morale dropped by hits * 1.5")
+	_check(is_equal_approx(b2.enemy.morale, before - h * _stats().morale_per_hit), \
+			"front drain is hits * morale_per_hit (1.25)")
 
 
+## Task 005: the morale maximum formula — base 65, +10 per living command
+## figure, +1 per 5 kills — and the data/ numbers behind it.
+func _test_morale_max_formula() -> void:
+	var s := _stats()
+	_check(is_equal_approx(s.morale_base, 65.0), "base morale is 65 (data/)")
+	_check(is_equal_approx(s.command_figure_morale, 10.0), "command figure bonus is 10 (data/)")
+	_check(is_equal_approx(s.kill_morale_bonus, 1.0), "kill bonus is 1 (data/)")
+	_check(s.kills_per_morale_bonus == 5, "kill bonus needs 5 kills (data/)")
+	_check(is_equal_approx(s.morale_per_hit, 1.25), "drain is 1.25 per hit (data/)")
+	_check(is_equal_approx(s.flank_rear_morale_mult, 1.5), "flank/rear multiplier is 1.5 (data/)")
+	_check(is_equal_approx(s.rout_morale, 30.0), "rout at 30 (data/)")
+	_check(is_equal_approx(s.rally_delay_s, 20.0), "rally needs 20 s out of range (data/)")
+	_check(is_equal_approx(s.rally_morale, 40.0), "rally returns at 40 (data/)")
+	var r := Regiment.create(s, Vector2.RIGHT)
+	_check(r.command_figures == 3, "the three command figures start alive")
+	_check(is_equal_approx(r.morale_max(), 65.0 + 30.0), "max = base + command figure bonuses")
+	_check(is_equal_approx(r.morale, r.morale_max()), "the regiment starts at its maximum")
+	r.kills = 10
+	_check(is_equal_approx(r.morale_max(), 97.0), "+1 max per 5 kills")
+	r.kills = 4
+	_check(is_equal_approx(r.morale_max(), 95.0), "4 kills give no bonus yet")
+	r.command_figures = 1
+	_check(is_equal_approx(r.morale_max(), 65.0 + 10.0), "losing figures lowers the max")
+
+
+## Rout threshold (task 005): morale at or below 30 breaks the regiment.
 func _test_morale_and_rout() -> void:
-	var r := Regiment.create(_stats(), Vector2.RIGHT)
+	var s := _stats()
+	var r := Regiment.create(s, Vector2.RIGHT)
 	r.apply_hits(20)
-	_check(is_equal_approx(r.morale, 70.0), "20 hits cost 30 morale")
+	_check(is_equal_approx(r.morale, r.morale_max() - 20.0 * s.morale_per_hit), \
+			"20 front hits cost hits * 1.25 morale")
 	r.morale = 31.0
 	r.apply_hits(1)
 	_check(r.morale <= 30.0, "morale fell to the rout threshold")
 	_check(r.routed, "regiment routs at morale <= 30")
+
+
+## Task 005: attack drain — 1.25 per hit, x1.5 from flank or rear, judged by
+## geometry (the target's facing versus the direction to the attacker).
+func _test_drain_front_flank_rear() -> void:
+	var s := _stats()
+	var a := Regiment.create(s, Vector2.RIGHT)
+	a.pos = Vector2(-100.0, 0.0)
+	var t := Regiment.create(s, Vector2.LEFT)
+	t.pos = Vector2.ZERO
+	_check(not t.is_flank_or_rear(a), "attacker head-on is a front attack")
+	# 30 degrees off the front still counts as front (the cone is 60 degrees)
+	t.facing = Vector2.LEFT.rotated(deg_to_rad(-30.0))
+	_check(not t.is_flank_or_rear(a), "within the 60-degree frontal cone counts as front")
+	t.facing = Vector2.UP
+	_check(t.is_flank_or_rear(a), "attack from the side is flank or rear")
+	t.facing = Vector2.RIGHT
+	_check(t.is_flank_or_rear(a), "attack from behind is flank or rear")
+	# Drain scales with the side hit: front costs hits * 1.25, flank/rear * 1.5 again.
+	for facing in [Vector2.LEFT, Vector2.UP, Vector2.RIGHT]:
+		var att := Regiment.create(s, Vector2.RIGHT)
+		att.pos = Vector2(-100.0, 0.0)
+		var tgt := Regiment.create(s, facing)
+		tgt.pos = Vector2.ZERO
+		var before := tgt.morale
+		var hits := att.fire_volley(tgt, 100.0, RandomNumberGenerator.new())
+		var mult := s.flank_rear_morale_mult if tgt.is_flank_or_rear(att) else 1.0
+		_check(hits > 0, "volley lands at 100 m")
+		_check(is_equal_approx(tgt.morale, before - hits * s.morale_per_hit * mult), \
+				"drain vs facing %s: %d hits cost %.2f morale" % [facing, hits, hits * s.morale_per_hit * mult])
+		_check(att.kills == hits, "the attacker's kill count rises by the hits")
+
+
+## Task 005: morale regenerates up to the maximum, never above; a routed
+## regiment does not recover on its own.
+func _test_regen_caps_at_max() -> void:
+	var s := _stats()
+	var r := Regiment.create(s, Vector2.RIGHT)
+	r.morale = 50.0
+	for i in 200:  # 10 s of fixed ticks
+		r.tick(Battle.TICK)
+	_check(is_equal_approx(r.morale, 50.0 + s.morale_regen_per_s * 10.0), \
+			"regen adds the data/ rate per second")
+	var capped := true
+	for i in 2000:  # long enough to reach the max and keep trying past it
+		r.tick(Battle.TICK)
+		if r.morale > r.morale_max():
+			capped = false
+	_check(capped, "regen never goes above the maximum")
+	_check(is_equal_approx(r.morale, r.morale_max()), "regen reaches the maximum")
+	# the maximum is dynamic: kills raise the ceiling regen aims at
+	r.kills = 5
+	_check(is_equal_approx(r.morale, r.morale_max() - 1.0), "the old ceiling was one below the new max")
+	for i in 200:  # 10 s of fixed ticks
+		r.tick(Battle.TICK)
+	_check(is_equal_approx(r.morale, r.morale_max()), "regen climbs to the kill-boosted max")
+	# a routed regiment does not regen
+	var r2 := Regiment.create(s, Vector2.RIGHT)
+	r2.routed = true
+	r2.morale = 20.0
+	r2.tick(5.0)
+	_check(is_equal_approx(r2.morale, 20.0), "a routed regiment does not regen")
+
+
+## Task 005: rout does not end the battle; out of enemy range for 20 s the
+## regiment rallies back at 40 and can be controlled again.
+func _test_rally() -> void:
+	var s := _stats()
+	var b := Battle.make(160.0)
+	b.player.apply_hits(60)
+	_check(b.player.routed, "sustained fire routes the regiment")
+	_check(not b.over, "a rout alone does not end the battle")
+	# Move red far away, out of range: the rally timer runs.
+	b.enemy.pos = Vector2(800.0, 0.0)
+	var t := 0.0
+	while b.player.routed and t < 30.0:
+		b.step(Battle.TICK)
+		t += Battle.TICK
+	_check(not b.player.routed, "out of enemy range for 20 s the regiment rallies")
+	_check(is_equal_approx(b.player.morale, s.rally_morale), "a rallied regiment returns with 40")
+	_check(t >= s.rally_delay_s - Battle.TICK and t <= s.rally_delay_s + Battle.TICK, \
+			"the rally takes 20 s (%.2f s)" % t)
+	# A rallied regiment can be controlled again.
+	b.order_player_move(Vector2(-700.0, 0.0))
+	_check(b.player.marching, "after rallying the regiment takes orders again")
+	b.player.stop()
+	# Coming back into enemy range resets the rally timer.
+	b.player.apply_hits(20)
+	_check(b.player.routed, "routed again")
+	b.enemy.pos = Vector2(110.0, 0.0)  # 190 m away: inside the 200 m range
+	for i in 40:  # 2 s: red stays in range, so the timer never accumulates
+		b.step(Battle.TICK)
+	_check(b.player.routed and b.player.out_of_range_s == 0.0, \
+			"enemy range resets the rally timer")
+	_check(not b.over, "one routed regiment still does not end the battle")
+
+
+## Task 005 end condition: destruction ends the battle; a mutual break (both
+## routed at once) ends it as a draw.
+func _test_end_conditions() -> void:
+	var b := Battle.make()
+	b.enemy.soldiers = 0
+	b.step(Battle.TICK)
+	_check(b.over, "destroying a regiment ends the battle")
+	_check(b.winner == Battle.Allegiance.PLAYER, "the side that destroyed the enemy wins")
+	var b2 := Battle.make()
+	b2.player.routed = true
+	b2.enemy.routed = true
+	b2.step(Battle.TICK)
+	_check(b2.over, "both regiments routed ends the battle")
+	_check(b2.winner == Battle.Allegiance.NONE, "a mutual break is a draw")
 
 
 func _test_reload_gate() -> void:
@@ -88,18 +234,18 @@ func _test_range_gate() -> void:
 func _test_hold_fire_loses() -> void:
 	var b := Battle.make()
 	var t := 0.0
-	while not b.over and t < 180.0:
+	while not b.over and t < 400.0:
 		b.step(Battle.TICK)
 		t += Battle.TICK
 	_check(b.over, "battle ends without player fire")
 	_check(b.winner == Battle.Allegiance.ENEMY, "holding fire loses")
-	_check(b.player.routed, "blue routed after sustained fire")
+	_check(b.player.routed or b.player.is_destroyed(), "blue broken after sustained fire")
 
 
 func _test_fire_back_wins() -> void:
 	var b := Battle.make()
 	var t := 0.0
-	while not b.over and t < 180.0:
+	while not b.over and t < 400.0:
 		if b.player.can_fire(b.distance_m):
 			b.player_volley()
 		b.step(Battle.TICK)

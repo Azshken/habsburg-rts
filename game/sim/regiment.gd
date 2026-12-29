@@ -10,6 +10,15 @@ var facing: Vector2 = Vector2.RIGHT
 var reload_left: float = 0.0
 var routed: bool = false
 
+## Morale bookkeeping (task 005). command_figures counts the living officer,
+## drummer and flag bearer: they start alive (stats.starting_command_figures)
+## and each raises the morale maximum. kills is the enemy soldiers this
+## regiment has destroyed (+1 max per 5). out_of_range_s feeds the rally
+## timer, driven by Battle (_tick_rally).
+var command_figures: int = 0
+var kills: int = 0
+var out_of_range_s: float = 0.0
+
 ## World position in meters and the current march order. Movement is sim state
 ## (task 001); the view only draws it.
 var pos: Vector2 = Vector2.ZERO
@@ -43,7 +52,8 @@ static func create(p_stats: UnitStats, p_facing: Vector2) -> Regiment:
 	var r := Regiment.new()
 	r.stats = p_stats
 	r.soldiers = p_stats.starting_soldiers
-	r.morale = p_stats.morale_max
+	r.command_figures = p_stats.starting_command_figures
+	r.morale = r.morale_max()
 	r.facing = p_facing
 	return r
 
@@ -156,16 +166,42 @@ func fire_volley(target: Regiment, distance_m: float, rng: RandomNumberGenerator
 	var accuracy := 0.5 * (1.0 - distance_m / stats.max_range_m)
 	var hits := int(soldiers * accuracy * rng.randf_range(0.7, 1.3))
 	hits = mini(hits, target.soldiers)
-	target.apply_hits(hits)
+	# Task 005: a flank or rear attack drains 1.5x more morale; the hits this
+	# regiment lands raise its own morale maximum (+1 per 5 kills).
+	var morale_mult := stats.flank_rear_morale_mult if target.is_flank_or_rear(self) else 1.0
+	target.apply_hits(hits, morale_mult)
+	kills += hits
 	reload_left = stats.reload_seconds
 	return hits
 
 
-func apply_hits(hits: int) -> void:
+## Casualties and the morale drain from a volley. morale_mult is 1.5 when the
+## attack comes from flank or rear (task 005). Routs at or below rout_morale.
+func apply_hits(hits: int, morale_mult: float = 1.0) -> void:
 	soldiers = maxi(0, soldiers - hits)
-	morale -= float(hits) * stats.morale_per_hit
+	morale -= float(hits) * stats.morale_per_hit * morale_mult
 	if morale <= stats.rout_morale:
 		routed = true
+
+
+## Dynamic morale maximum (task 005, GAME_MECHANICS.md "Morale"): base 65,
+## +10 per living command figure, +1 per 5 kills.
+func morale_max() -> float:
+	var kill_bonus := floori(kills / float(stats.kills_per_morale_bonus))
+	return stats.morale_base \
+			+ stats.command_figure_morale * float(command_figures) \
+			+ stats.kill_morale_bonus * float(kill_bonus)
+
+
+## True when an attack on this regiment comes from its flank or rear: the
+## attacker lies more than flank_rear_angle_deg off the facing, measured from
+## this regiment toward the attacker (task 005 geometry).
+func is_flank_or_rear(attacker: Regiment) -> bool:
+	var to_attacker := attacker.pos - pos
+	if to_attacker.length() < 0.001:
+		return false
+	var front_dot := cos(deg_to_rad(stats.flank_rear_angle_deg))
+	return facing.dot(to_attacker.normalized()) < front_dot
 
 
 func is_destroyed() -> bool:
@@ -174,7 +210,19 @@ func is_destroyed() -> bool:
 
 func tick(dt: float) -> void:
 	reload_left = maxf(0.0, reload_left - dt)
+	_tick_regen(dt)
 	_tick_movement(dt)
+
+
+## Morale regenerates up to the dynamic maximum, never above (task 005). A
+## routed regiment does not recover on its own: it returns with rally_morale
+## when Battle rallies it.
+func _tick_regen(dt: float) -> void:
+	if routed:
+		return
+	var mx := morale_max()
+	if morale < mx:
+		morale = minf(morale + stats.morale_regen_per_s * dt, mx)
 
 
 ## Turns while Q/E is held or an aimed step is executing, and steps while a

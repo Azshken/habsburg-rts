@@ -1,8 +1,10 @@
 class_name Hud
 extends CanvasLayer
-## Screen-space text: controls and the battle result. Reads Battle state only.
+## Screen-space text: controls, per-regiment morale and the battle result.
+## Reads Battle state only.
 
 var _info: Label
+var _morale: Label
 var _result: Label
 
 
@@ -14,6 +16,13 @@ func _ready() -> void:
 	_info.add_theme_font_size_override("font_size", 18)
 	_info.add_theme_color_override("font_color", Color(0.92, 0.92, 0.86))
 	add_child(_info)
+
+	# Task 005: morale for both regiments, under the controls text.
+	_morale = Label.new()
+	_morale.position = Vector2(16, 104)
+	_morale.add_theme_font_size_override("font_size", 20)
+	_morale.add_theme_color_override("font_color", Color(0.92, 0.92, 0.86))
+	add_child(_morale)
 
 	_result = Label.new()
 	_result.position = Vector2(0, 240)
@@ -27,10 +36,26 @@ func _ready() -> void:
 
 
 func refresh(b: Battle) -> void:
+	_morale.text = _morale_line("BLUE", b.player) + "\n" + _morale_line("RED", b.enemy)
 	_result.visible = b.over
 	if not b.over:
 		return
 	if b.winner == Battle.Allegiance.PLAYER:
-		_result.text = "BLUE REGIMENT WINS\nRed broke and routed — firing back changed who won.\n\nPress R to restart"
+		_result.text = "BLUE REGIMENT WINS\nThe red regiment is destroyed — firing back changed who won.\n\nPress Backspace to restart"
+	elif b.winner == Battle.Allegiance.ENEMY:
+		_result.text = "RED REGIMENT WINS\nThe blue regiment is destroyed — hold fire and you lose.\n\nPress Backspace to restart"
 	else:
-		_result.text = "RED REGIMENT WINS\nBlue broke and routed — hold fire and you lose.\n\nPress R to restart"
+		_result.text = "BOTH REGIMENTS BROKE\nEach side routed — neither can fight. A draw.\n\nPress Backspace to restart"
+
+
+## One morale line per regiment (task 005): men, morale current/max, and the
+## rally countdown while routed and out of enemy range.
+func _morale_line(regiment_name: String, r: Regiment) -> String:
+	var line := "%s · %d/%d men · morale %d / %d" % [regiment_name, r.soldiers, \
+			r.stats.starting_soldiers, maxi(0, roundi(r.morale)), roundi(r.morale_max())]
+	if r.routed:
+		if r.out_of_range_s > 0.0:
+			line += " · ROUTED — rallies in %.0f s" % (r.stats.rally_delay_s - r.out_of_range_s)
+		else:
+			line += " · ROUTED"
+	return line

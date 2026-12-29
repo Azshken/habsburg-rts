@@ -8,6 +8,7 @@ Take villages → raise regiments → move them in good order → win the firefi
 
 ## Controls
 - **[Ours]** WASD works alongside right-click march: W/S step forward and back, A/D sidestep, all relative to facing. Steps use the march speed from `game/data/`; diagonal input normalizes so it is never faster.
+- **[Ours]** March speed is 3 m/s (`march_speed_mps` in `game/data/`). Playtest round 1 (task 005): 1.5 m/s took minutes to reach the enemy; 3 m/s — the top of historical double-quick pace — closes the two regiments from their 160 m start to charge range (~10 m; melee is not implemented yet, so no contact constant exists in sim/) in ~25 s when both close, ~50 s when only one marches.
 - **[Ours]** Q/E hold: rotate smoothly at the data/ turn rate (10°/s — playtest 2: 30°/s is still too fast; a regiment cannot turn faster than that).
 - **[Ours]** Shift+Q/E: aim small turn steps of 22.5° (180°/8). Each press of Q or E while Shift is held adds or deducts 22.5° from the aimed target; the rectangle marker accumulates and shows the target facing. Sign convention: Q subtracts (counterclockwise), E adds (clockwise) in the y-down 2D frame. The action executes only when Shift is released, and the regiment then rotates toward the marker at the turn rate. No tap-vs-hold timing: plain Q/E is always a smooth hold.
 - **[Ours]** Right-click hold: a destination rectangle appears at the cursor with the formation's placement; turn the mouse to aim; releasing the mouse button executes the march.
@@ -40,19 +41,21 @@ hits        = soldiers × 0.5 × (1 − distance / range) × random(0.7 to 1.3)
 morale loss = hits × 1.25   (× 1.5 again from flank or rear)
 ```
 
-Worked example: 120 men, target morale 100, average roll.
+Worked example: 120 men, fresh regiment (morale 95: 65 base + 3 command figures), average roll.
 
 | Volley | Hits | Target morale after |
 |---|---|---|
-| 150 m, front | 15 | 81.25 |
-| 50 m, front | 45 | 43.75 |
-| 50 m, flank | 45 | routs |
+| 150 m, front | 15 | 76.25 |
+| 50 m, front | 45 | 38.75 |
+| 50 m, flank | 45 | routs (10.63 ≤ 30) |
 
 ## Morale
 - **[C2]** Being shot at, flank and rear attacks, and cavalry charges wear morale down. A broken squad flees and cannot be controlled.
-- **[Ours]** One morale bar per regiment. Maximum = base morale: 65, plus 10 each for a living officer, drummer and flag bearer, plus 1 per 5 kills. Attacks drain it; it regenerates up to base. Base morale 120 gives rank 1; the bonuses count.
-- **[Ours]** Loss is 1.25 per hit, ×1.5 from flank or rear. Rout at 30; a rallied regiment returns with 40 (out of enemy range for 20 s, as before).
-- Rallying is our change: it keeps one bad volley from removing a regiment for good.
+- **[Ours]** One morale bar per regiment. Maximum = base morale: 65, plus 10 each for a living officer, drummer and flag bearer, plus 1 per 5 kills. Command figures start alive and are counted on the regiment; losing one lowers the max. The bonuses count toward the max.
+- **[Ours]** Loss is 1.25 per hit, ×1.5 from flank or rear — judged by geometry: an attack landing more than 60° off the target's facing (frontal cone ±60°, from `game/data/`) counts as flank or rear.
+- **[Ours]** Morale regenerates at 0.5/s up to the current maximum, never above; a routed regiment does not regenerate.
+- **[Ours]** Rout at 30 or below. A routed regiment cannot be controlled or fire. Rally: stay out of enemy range (200 m) for 20 s and the regiment returns with 40; coming back into range resets the timer.
+- Rallying is our change: it keeps one bad volley from removing a regiment for good. A rout alone no longer ends the battle: the battle ends when a regiment is destroyed, or when both regiments rout at once (a draw).
 
 ## Fatigue
 - **[C2]** Marching off road tires troops, marching on road does not. Exhaustion starts draining morale.
@@ -78,8 +81,8 @@ Worked example: 120 men, target morale 100, average roll.
 - **[Ours]** Skirmish: hold most villages for 5 minutes, or rout the enemy army. Campaign missions set their own goals.
 
 ## Build order
-1. Line, volley, morale, rout, select and march — **implemented** (prototype in `game/`: left-click selects, right-click marches, two regiments start 160 m apart, player fires with Space, enemy fires automatically, rout ends the battle)
-2. Column, square, rally
+1. Line, volley, morale, rout, rally, select and march — **implemented** (prototype in `game/`: left-click selects, right-click marches, two regiments start 160 m apart, player fires with Space, enemy fires automatically; morale, rout and rally live in sim/ — a rout alone no longer ends the battle)
+2. Column, square
 3. Fatigue and roads
 4. Cavalry, then artillery
 5. Villages and powder

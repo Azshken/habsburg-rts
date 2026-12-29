@@ -23,3 +23,10 @@ You plan and check. Subagents write the code. Run only one subagent at a time.
 - `docs/PROGRESS.md` and git are the truth. If memory disagrees, trust them.
 - Runtime memory: only standing rules, a few lines.
 - Documents and long-term memory: design decisions with their reason.
+
+## End of session
+When the user writes "end of session":
+1. Review what this session did: `git log`, changed docs, playtest outcomes.
+2. Update the "Habsburg-rts" Mnemon space: save only what the .md files do not already cover — reasoning behind decisions, playtest lessons, workflow facts. Never duplicate rules from GAME_MECHANICS.md or PROGRESS.md.
+3. Make sure `docs/PROGRESS.md` and the task briefs reflect the final state; commit any uncommitted doc changes.
+4. Reply with a short list of what was saved and what was skipped as redundant.

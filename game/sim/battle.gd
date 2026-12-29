@@ -12,13 +12,14 @@ const DEFAULT_SEED := 1848
 const ENEMY_FIRST_VOLLEY_DELAY := 5.0
 
 ## Named Allegiance, not Side: Godot 4.7 has a global enum "Side" and the names collide.
-enum Allegiance { PLAYER, ENEMY }
+## NONE means neither side won (task 005: a mutual break is a draw).
+enum Allegiance { PLAYER, ENEMY, NONE }
 
 var player: Regiment
 var enemy: Regiment
 var rng := RandomNumberGenerator.new()
 var over: bool = false
-var winner: Allegiance = Allegiance.PLAYER
+var winner: Allegiance = Allegiance.NONE
 
 var pending_events: Array[VolleyEvent] = []
 
@@ -119,6 +120,7 @@ func drain_events() -> Array[VolleyEvent]:
 func _tick(dt: float) -> void:
 	player.tick(dt)
 	enemy.tick(dt)
+	_tick_rally(dt)
 	# Red fires automatically whenever it is ready.
 	var hits := enemy.fire_volley(player, distance_m, rng)
 	if hits > 0:
@@ -126,10 +128,41 @@ func _tick(dt: float) -> void:
 	_check_end()
 
 
+## End condition (task 005): a rout alone no longer ends the battle — a routed
+## regiment can rally back. The battle ends when a regiment is destroyed, or
+## when both regiments are routed at once (neither can fight: a draw).
 func _check_end() -> void:
-	if player.routed or player.is_destroyed():
+	if player.is_destroyed() and enemy.is_destroyed():
+		over = true
+		winner = Allegiance.NONE
+	elif player.is_destroyed():
 		over = true
 		winner = Allegiance.ENEMY
-	elif enemy.routed or enemy.is_destroyed():
+	elif enemy.is_destroyed():
 		over = true
 		winner = Allegiance.PLAYER
+	elif player.routed and enemy.routed:
+		over = true
+		winner = Allegiance.NONE
+
+
+## Rally (task 005): a routed regiment that stays out of the enemy's range for
+## rally_delay_s returns with rally_morale. Coming back into range resets the
+## timer; a rallied regiment can be controlled and fires again.
+func _tick_rally(dt: float) -> void:
+	_tick_rally_one(player, enemy, dt)
+	_tick_rally_one(enemy, player, dt)
+
+
+func _tick_rally_one(r: Regiment, threat: Regiment, dt: float) -> void:
+	if not r.routed:
+		r.out_of_range_s = 0.0
+		return
+	if r.pos.distance_to(threat.pos) > threat.stats.max_range_m:
+		r.out_of_range_s += dt
+		if r.out_of_range_s >= r.stats.rally_delay_s:
+			r.routed = false
+			r.morale = r.stats.rally_morale
+			r.out_of_range_s = 0.0
+	else:
+		r.out_of_range_s = 0.0
