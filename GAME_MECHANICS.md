@@ -23,6 +23,7 @@ Take villages → raise regiments → move them in good order → win the firefi
 ## Shooting
 - **[C2]** Damage falls with distance, reloading is slow, and shots consume coal. Without it, troops cannot reload.
 - **[Ours]** Range 200 m, reload 15 s.
+- **[Ours]** A marching regiment cannot fire. It must halt at its destination before a volley.
 
 ```text
 hits        = soldiers × 0.5 × (1 − distance / range) × random(0.7 to 1.3)
@@ -66,7 +67,7 @@ Worked example: 120 men, target morale 100, average roll.
 - **[Ours]** Skirmish: hold most villages for 5 minutes, or rout the enemy army. Campaign missions set their own goals.
 
 ## Build order
-1. Line, volley, morale, rout — **implemented** (step-1 prototype in `game/`: two regiments at fixed 160 m, player fires with Space, enemy fires automatically, rout ends the battle)
+1. Line, volley, morale, rout, select and march — **implemented** (prototype in `game/`: left-click selects, right-click marches, two regiments start 160 m apart, player fires with Space, enemy fires automatically, rout ends the battle)
 2. Column, square, rally
 3. Fatigue and roads
 4. Cavalry, then artillery

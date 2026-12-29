@@ -9,3 +9,6 @@ extends Resource
 @export var morale_max: float = 100.0
 @export var rout_morale: float = 30.0
 @export var morale_per_hit: float = 1.5
+## Movement (task 001): march speed in meters/second and turning rate in deg/s.
+@export var march_speed_mps: float = 1.5
+@export var turn_rate_deg_per_s: float = 120.0

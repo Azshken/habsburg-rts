@@ -10,6 +10,15 @@ var facing: Vector2 = Vector2.RIGHT
 var reload_left: float = 0.0
 var routed: bool = false
 
+## World position in meters and the current march order. Movement is sim state
+## (task 001); the view only draws it.
+var pos: Vector2 = Vector2.ZERO
+var move_target: Vector2 = Vector2.ZERO
+var marching: bool = false
+
+## Within this many meters of the destination counts as arrived.
+const ARRIVE_EPSILON_M := 2.0
+
 
 static func create(p_stats: UnitStats, p_facing: Vector2) -> Regiment:
 	var r := Regiment.new()
@@ -20,8 +29,16 @@ static func create(p_stats: UnitStats, p_facing: Vector2) -> Regiment:
 	return r
 
 
+## Order: march to target (world meters). A routed regiment cannot be controlled.
+func issue_move(target: Vector2) -> void:
+	if routed:
+		return
+	move_target = target
+	marching = true
+
+
 func can_fire(distance_m: float) -> bool:
-	return (not routed) and reload_left <= 0.0 \
+	return (not routed) and (not marching) and reload_left <= 0.0 \
 		and distance_m <= stats.max_range_m and soldiers > 0
 
 
@@ -51,3 +68,28 @@ func is_destroyed() -> bool:
 
 func tick(dt: float) -> void:
 	reload_left = maxf(0.0, reload_left - dt)
+	_tick_movement(dt)
+
+
+## Turns toward the march target and advances along facing at the march speed
+## from data/. Stops at the destination; a routed regiment holds position.
+func _tick_movement(dt: float) -> void:
+	if not marching or routed:
+		return
+	var to_target := move_target - pos
+	var dist := to_target.length()
+	if dist <= ARRIVE_EPSILON_M:
+		pos = move_target
+		marching = false
+		return
+	var dir := to_target / dist
+	var angle := facing.angle_to(dir)
+	var max_turn := deg_to_rad(stats.turn_rate_deg_per_s) * dt
+	if absf(angle) <= max_turn:
+		facing = dir
+	else:
+		facing = facing.rotated(signf(angle) * max_turn).normalized()
+	if facing.dot(dir) > 0.0:
+		var next := pos + facing * (stats.march_speed_mps * dt)
+		if next.distance_to(move_target) < dist:
+			pos = next

@@ -1,6 +1,6 @@
 class_name Battle
 extends RefCounted
-## Steps two regiments fighting at a fixed distance. Rules only: no nodes, no rendering.
+## Steps two regiments on a field they can march across. Rules only: no nodes, no rendering.
 ## Fixed 20 ticks/s (SKILL.md) and one seeded RNG, so battles are replayable.
 
 const TICK_RATE := 20.0
@@ -16,7 +16,6 @@ enum Allegiance { PLAYER, ENEMY }
 
 var player: Regiment
 var enemy: Regiment
-var distance_m: float = 160.0
 var rng := RandomNumberGenerator.new()
 var over: bool = false
 var winner: Allegiance = Allegiance.PLAYER
@@ -26,13 +25,20 @@ var pending_events: Array[VolleyEvent] = []
 var _accumulator := 0.0
 
 
-static func make(distance_m: float = 160.0, seed_value: int = DEFAULT_SEED) -> Battle:
+## Distance between the regiments in meters, derived from their positions.
+var distance_m: float:
+	get:
+		return player.pos.distance_to(enemy.pos)
+
+
+static func make(separation_m: float = 160.0, seed_value: int = DEFAULT_SEED) -> Battle:
 	var stats := preload("res://game/data/line_infantry.tres") as UnitStats
 	var b := Battle.new()
-	b.distance_m = distance_m
 	b.rng.seed = seed_value
 	b.player = Regiment.create(stats, Vector2.RIGHT)
 	b.enemy = Regiment.create(stats, Vector2.LEFT)
+	b.player.pos = Vector2(-separation_m / 2.0, 0.0)
+	b.enemy.pos = Vector2(separation_m / 2.0, 0.0)
 	b.enemy.reload_left = ENEMY_FIRST_VOLLEY_DELAY
 	return b
 
@@ -55,6 +61,14 @@ func player_volley() -> void:
 	if hits > 0:
 		pending_events.append(VolleyEvent.make(Allegiance.PLAYER, hits))
 	_check_end()
+
+
+## Player order: march the blue regiment to target (world meters).
+## Ignored when the battle is over or the regiment is routed.
+func order_player_move(target: Vector2) -> void:
+	if over:
+		return
+	player.issue_move(target)
 
 
 ## Hands the queued view effects to the view and clears the queue.

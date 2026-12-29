@@ -10,3 +10,5 @@ reload_seconds = 15.0
 morale_max = 100.0
 rout_morale = 30.0
 morale_per_hit = 1.5
+march_speed_mps = 1.5
+turn_rate_deg_per_s = 120.0
