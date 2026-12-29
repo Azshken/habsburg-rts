@@ -6,6 +6,16 @@
 ## Core loop
 Take villages → raise regiments → move them in good order → win the firefight → hold what you took.
 
+## Controls
+- **[Ours]** WASD works alongside right-click march: W/S step forward and back, A/D sidestep, all relative to facing. Steps use the march speed from `game/data/`; diagonal input normalizes so it is never faster.
+- **[Ours]** Q/E hold: rotate smoothly at the data/ turn rate (10°/s — playtest 2: 30°/s is still too fast; a regiment cannot turn faster than that).
+- **[Ours]** Shift+Q/E: aim small turn steps of 22.5° (180°/8). Each press of Q or E while Shift is held adds or deducts 22.5° from the aimed target; the rectangle marker accumulates and shows the target facing. Sign convention: Q subtracts (counterclockwise), E adds (clockwise) in the y-down 2D frame. The action executes only when Shift is released, and the regiment then rotates toward the marker at the turn rate. No tap-vs-hold timing: plain Q/E is always a smooth hold.
+- **[Ours]** Right-click hold: a destination rectangle appears at the cursor with the formation's placement; turn the mouse to aim; releasing the mouse button executes the march.
+- **[Ours]** R tap: about-face — a 180° turn done as a unique animation where the soldiers turn in place where they stand, after a slight delay (about 1 s, `about_face_delay_s` in data/). Issuing it halts the regiment (cancels the march, held keyboard control, pending aims and executing turns); the regiment cannot fire during the wind-up, and X cancels it.
+- **[Ours]** Backspace: restart (moved off R, which is now the about-face).
+- **[Ours]** X stops the regiment: cancels any march order and any held keyboard movement or turn.
+- **[Ours]** Conflict rule (chosen): a new keyboard movement or turn cancels an active march; a new march order cancels held keyboard control. Because right-click is hold-to-aim, the march *issues* when the button is released — holding the mouse (or Shift) to aim cancels nothing until release executes it. A key already held does not re-cancel a fresh march until it is released and pressed again. While key-moving or turning, the regiment cannot fire (same as marching).
+
 ## Regiments
 - **[C2]** Infantry squads are 120 men, cavalry 45, specialists 15. An officer, drummer and standard bearer raise morale.
 - **[Ours]** Same sizes. Start with line infantry only. The three command figures give morale bonuses and can be lost.
@@ -27,29 +37,30 @@ Take villages → raise regiments → move them in good order → win the firefi
 
 ```text
 hits        = soldiers × 0.5 × (1 − distance / range) × random(0.7 to 1.3)
-morale loss = hits × 1.5   (× 1.5 again from flank or rear)
+morale loss = hits × 1.25   (× 1.5 again from flank or rear)
 ```
 
 Worked example: 120 men, target morale 100, average roll.
 
 | Volley | Hits | Target morale after |
 |---|---|---|
-| 150 m, front | 15 | 77.5 |
-| 50 m, front | 45 | 32.5 |
+| 150 m, front | 15 | 81.25 |
+| 50 m, front | 45 | 43.75 |
 | 50 m, flank | 45 | routs |
 
 ## Morale
 - **[C2]** Being shot at, flank and rear attacks, and cavalry charges wear morale down. A broken squad flees and cannot be controlled.
-- **[Ours]** Maximum 100. At 30 or below the regiment routs. It can be rallied once it is out of enemy range for 20 s, returning with 50.
+- **[Ours]** One morale bar per regiment. Maximum = base morale: 65, plus 10 each for a living officer, drummer and flag bearer, plus 1 per 5 kills. Attacks drain it; it regenerates up to base. Base morale 120 gives rank 1; the bonuses count.
+- **[Ours]** Loss is 1.25 per hit, ×1.5 from flank or rear. Rout at 30; a rallied regiment returns with 40 (out of enemy range for 20 s, as before).
 - Rallying is our change: it keeps one bad volley from removing a regiment for good.
 
 ## Fatigue
 - **[C2]** Marching off road tires troops, marching on road does not. Exhaustion starts draining morale.
-- **[Ours]** Fatigue 0–100. Off road +2 per second, resting −5 per second. At 100, morale drops 1 per second.
+- **[Ours]** Fatigue 0–100. Off road +2 per second, resting −5 per second. Fatigue is separate from morale: when it runs out, further marching drains morale, but morale never drops below 31 from fatigue — fatigue alone cannot rout.
 
 ## Stand ground
 - **[C2]** Troops left standing in position gain a defense bonus.
-- **[Ours]** A line or square idle for 5 s takes 25% less morale loss.
+- **[Ours]** Replaces "fortification". It starts after 60 s idle in line and 5 s idle in square. For now it gives 25% less morale loss. Defense and melee bonuses come with the melee task.
 
 ## Melee and cavalry
 - **[C2]** Cavalry tires quickly at the gallop. Heavy cavalry charges hit morale hard.

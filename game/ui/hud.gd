@@ -10,7 +10,7 @@ func _ready() -> void:
 	layer = 10
 	_info = Label.new()
 	_info.position = Vector2(16, 12)
-	_info.text = "Left-click — select blue · Right-click — march\nSPACE — fire (only when halted & READY) · Red fires on its own · R — restart"
+	_info.text = "Left-click — select blue · Right-click hold — aim march, release — execute\nW/S step · A/D sidestep (relative to facing) · Q/E hold — rotate · Shift+Q/E — accumulate 22.5° steps, release Shift to execute\nR — about-face (1 s wind-up) · X — stop · SPACE — fire (only when halted & READY) · Red fires on its own · Backspace — restart"
 	_info.add_theme_font_size_override("font_size", 18)
 	_info.add_theme_color_override("font_color", Color(0.92, 0.92, 0.86))
 	add_child(_info)

@@ -16,6 +16,25 @@ var pos: Vector2 = Vector2.ZERO
 var move_target: Vector2 = Vector2.ZERO
 var marching: bool = false
 
+## Keyboard control (task 004), local to the regiment: key_move .y is forward
+## (+W) / back (-S), .x is sidestep right (+D) / left (-A). turn_hold is -1
+## while Q is held (turn left), +1 while E is held (turn right), else 0.
+var key_move := Vector2.ZERO
+var turn_hold := 0.0
+
+## Aimed turn step (task 004, Shift+Q/E): while Shift is held, aiming_turn is
+## true and aim_turn_facing is the marker the view draws. Releasing Shift
+## executes it: turning_to then rotates toward turn_target at the data/ turn
+## rate until reached.
+var aiming_turn := false
+var aim_turn_facing := Vector2.ZERO
+var turning_to := false
+var turn_target := Vector2.ZERO
+
+## About-face (task 004): seconds of wind-up left before facing reverses 180°.
+## While it counts down the regiment holds position; 0 means not winding up.
+var about_face_left := 0.0
+
 ## Within this many meters of the destination counts as arrived.
 const ARRIVE_EPSILON_M := 2.0
 
@@ -29,16 +48,103 @@ static func create(p_stats: UnitStats, p_facing: Vector2) -> Regiment:
 	return r
 
 
-## Order: march to target (world meters). A routed regiment cannot be controlled.
+## Order: march to target (world meters). With hold-to-aim this issues when
+## the right mouse button is released. Cancels any held keyboard control,
+## including a pending aim. A routed regiment cannot be controlled.
 func issue_move(target: Vector2) -> void:
 	if routed:
 		return
 	move_target = target
 	marching = true
+	key_move = Vector2.ZERO
+	turn_hold = 0.0
+	aiming_turn = false
+	turning_to = false
+
+
+## Order: keyboard movement relative to facing. Non-zero input cancels an
+## active march; zero input only clears keyboard movement, never a march.
+func set_key_move(fwd: float, side: float) -> void:
+	if routed:
+		return
+	key_move = Vector2(side, fwd)
+	if key_move != Vector2.ZERO:
+		marching = false
+
+
+## Order: hold to rotate (Q left, E right) at the data/ turn rate.
+## Non-zero input cancels an active march; zero only clears the hold.
+func set_turn_hold(dir: float) -> void:
+	if routed:
+		return
+	turn_hold = clampf(dir, -1.0, 1.0)
+	if turn_hold != 0.0:
+		marching = false
+
+
+## Order: aim a small turn step (Shift+Q left / Shift+E right) of
+## aim_turn_step_deg from data/. Steps ACCUMULATE: the first press aims one
+## step off the current facing, each further press adds a step onto the
+## running aim target (Q subtracts / counterclockwise, E adds / clockwise).
+## Aiming alone moves nothing; the view shows aim_turn_facing as a marker
+## until release executes it.
+func aim_turn(left: bool) -> void:
+	if routed:
+		return
+	var angle := deg_to_rad(stats.aim_turn_step_deg)
+	if aiming_turn:
+		aim_turn_facing = aim_turn_facing.rotated(-angle if left else angle).normalized()
+	else:
+		aim_turn_facing = facing.rotated(-angle if left else angle).normalized()
+		aiming_turn = true
+
+
+## Order: Shift release — execute the aimed step, if one is pending. The
+## regiment then rotates toward the marker at the data/ turn rate.
+## Executing a turn cancels an active march.
+func execute_aim_turn() -> void:
+	if routed or not aiming_turn:
+		return
+	aiming_turn = false
+	turn_target = aim_turn_facing
+	turning_to = true
+	marching = false
+
+
+## Order: cancel a pending aim without executing it.
+func cancel_aim_turn() -> void:
+	aiming_turn = false
+
+
+## Order (R): about-face. After about_face_delay_s from data/ the facing
+## reverses 180° in place. Issuing it halts the regiment: it cancels the
+## march, held keyboard control, any pending aim and any executing turn.
+func about_face() -> void:
+	if routed:
+		return
+	about_face_left = stats.about_face_delay_s
+	marching = false
+	key_move = Vector2.ZERO
+	turn_hold = 0.0
+	aiming_turn = false
+	turning_to = false
+
+
+## Order (X): halt. Cancels any march order, held keyboard control and any
+## pending or in-progress turn, including an about-face wind-up.
+func stop() -> void:
+	marching = false
+	key_move = Vector2.ZERO
+	turn_hold = 0.0
+	aiming_turn = false
+	turning_to = false
+	about_face_left = 0.0
 
 
 func can_fire(distance_m: float) -> bool:
-	return (not routed) and (not marching) and reload_left <= 0.0 \
+	return (not routed) and (not marching) and key_move == Vector2.ZERO \
+		and turn_hold == 0.0 and not turning_to and about_face_left <= 0.0 \
+		and reload_left <= 0.0 \
 		and distance_m <= stats.max_range_m and soldiers > 0
 
 
@@ -71,9 +177,42 @@ func tick(dt: float) -> void:
 	_tick_movement(dt)
 
 
+## Turns while Q/E is held or an aimed step is executing, and steps while a
+## WASD key is held; otherwise follows the march order. A routed regiment
+## holds position.
+func _tick_movement(dt: float) -> void:
+	if routed:
+		return
+	if about_face_left > 0.0:
+		# wind-up: the regiment holds position, then reverses facing in place
+		about_face_left -= dt
+		if about_face_left <= 0.0:
+			about_face_left = 0.0
+			facing = (-facing).normalized()
+		return
+	if turn_hold != 0.0:
+		var max_turn := deg_to_rad(stats.turn_rate_deg_per_s) * dt
+		facing = facing.rotated(signf(turn_hold) * max_turn).normalized()
+	elif turning_to:
+		var angle := facing.angle_to(turn_target)
+		var max_turn := deg_to_rad(stats.turn_rate_deg_per_s) * dt
+		if absf(angle) <= max_turn:
+			facing = turn_target
+			turning_to = false
+		else:
+			facing = facing.rotated(signf(angle) * max_turn).normalized()
+	if key_move != Vector2.ZERO:
+		# right of facing in a y-down 2D frame, same convention as the view
+		var right := Vector2(-facing.y, facing.x)
+		var dir := facing * key_move.y + right * key_move.x
+		pos += dir.normalized() * stats.march_speed_mps * dt
+	else:
+		_tick_march(dt)
+
+
 ## Turns toward the march target and advances along facing at the march speed
 ## from data/. Stops at the destination; a routed regiment holds position.
-func _tick_movement(dt: float) -> void:
+func _tick_march(dt: float) -> void:
 	if not marching or routed:
 		return
 	var to_target := move_target - pos

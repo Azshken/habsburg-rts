@@ -71,6 +71,44 @@ func order_player_move(target: Vector2) -> void:
 	player.issue_move(target)
 
 
+## Player orders: keyboard controls (task 004). Ignored when the battle is
+## over; the regiment itself ignores them while routed.
+func player_key_move(fwd: float, side: float) -> void:
+	if over:
+		return
+	player.set_key_move(fwd, side)
+
+
+func player_turn_hold(dir: float) -> void:
+	if over:
+		return
+	player.set_turn_hold(dir)
+
+
+func player_aim_turn(left: bool) -> void:
+	if over:
+		return
+	player.aim_turn(left)
+
+
+func player_execute_aim() -> void:
+	if over:
+		return
+	player.execute_aim_turn()
+
+
+func player_about_face() -> void:
+	if over:
+		return
+	player.about_face()
+
+
+func player_stop() -> void:
+	if over:
+		return
+	player.stop()
+
+
 ## Hands the queued view effects to the view and clears the queue.
 func drain_events() -> Array[VolleyEvent]:
 	var out := pending_events

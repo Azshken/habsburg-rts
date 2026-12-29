@@ -58,10 +58,16 @@ func _test_turns_toward_target() -> void:
 	var b := Battle.make(300.0)
 	var dir := Vector2(0.0, -1.0)
 	b.player.issue_move(b.player.pos + dir * 100.0)
-	b.step(Battle.TICK * 10)  # half a second of turning
+	var elapsed := 0.0
+	for i in 5:  # a quarter second of turning (step() clamps deltas > 0.25 s)
+		b.step(Battle.TICK)
+		elapsed += Battle.TICK
 	var angle := absf(b.player.facing.angle_to(dir))
-	_check(b.player.marching, "still marching after 0.5 s")
-	_check(angle < deg_to_rad(70.0), "facing turned toward the target (%.0f deg off)" % rad_to_deg(angle))
+	_check(b.player.marching, "still marching after 0.25 s")
+	# turned exactly turn_rate * elapsed toward the target (data/ turn rate)
+	var turned := deg_to_rad(b.player.stats.turn_rate_deg_per_s) * elapsed
+	_check(is_equal_approx(angle, deg_to_rad(90.0) - turned), \
+			"facing turned toward the target at the data/ turn rate (%.0f deg off)" % rad_to_deg(angle))
 	_check(b.player.facing.y < 0.0, "facing points toward the target side")
 	_check(b.player.pos.y < 0.0, "regiment started advancing toward -y")
 

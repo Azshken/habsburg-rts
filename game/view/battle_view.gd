@@ -1,7 +1,10 @@
 class_name BattleView
 extends Node2D
 ## Placeholder view: reads Battle state and draws rectangles. Never contains sim rules.
-## Owns mouse input (task 001): left-click selects, right-click marches.
+## Owns mouse input (tasks 001/004): left-click selects; right-click is
+## hold-to-aim — holding shows a destination rectangle at the cursor, and
+## releasing the button executes the march. Also draws the target-facing
+## marker while a Shift+Q/E turn step is aimed.
 
 const PX_PER_M := 2.0
 
@@ -13,6 +16,8 @@ const GAP := 2.0
 var battle: Battle
 
 var _selected := false
+var _aiming_march := false
+var _aim_pos := Vector2.ZERO
 var _flashes: Array[Dictionary] = []  # {side, t}
 var _popups: Array[Dictionary] = []   # {pos, text, t}
 
@@ -25,13 +30,19 @@ func add_events(events: Array[VolleyEvent]) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if battle == null or not (event is InputEventMouseButton) or not event.pressed:
+	if battle == null or not (event is InputEventMouseButton):
 		return
 	var mb := event as InputEventMouseButton
-	if mb.button_index == MOUSE_BUTTON_LEFT:
+	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 		_selected = _selection_rect(battle.player).has_point(mb.position)
-	elif mb.button_index == MOUSE_BUTTON_RIGHT and _selected:
-		battle.order_player_move(_to_world(mb.position))
+	elif mb.button_index == MOUSE_BUTTON_RIGHT:
+		if mb.pressed:
+			if _selected:
+				_aiming_march = true
+				_aim_pos = _to_world(mb.position)
+		elif _aiming_march:
+			_aiming_march = false
+			battle.order_player_move(_aim_pos)
 
 
 func _process(delta: float) -> void:
@@ -56,6 +67,10 @@ func _draw() -> void:
 		_draw_selection(battle.player)
 	if battle.player.marching:
 		_draw_move_target(_to_screen(battle.player.move_target))
+	if _aiming_march:
+		_draw_footprint(_to_screen(_aim_pos), battle.player.facing.angle(), Color(0.95, 0.85, 0.35))
+	if battle.player.aiming_turn:
+		_draw_footprint(_to_screen(battle.player.pos), battle.player.aim_turn_facing.angle(), Color(0.55, 0.95, 0.6))
 	for f in _flashes:
 		_draw_flash(f)
 	for p in _popups:
@@ -105,6 +120,18 @@ func _draw_move_target(px: Vector2) -> void:
 	draw_line(px + Vector2(0.0, -9.0), px + Vector2(0.0, 9.0), c, 2.0)
 
 
+## Formation-sized rectangle outline centered at px, rotated to angle: used
+## for the hold-to-aim destination and the aimed turn-step marker.
+func _draw_footprint(center_px: Vector2, angle: float, color: Color) -> void:
+	var step := SLOT + Vector2(GAP, GAP)
+	var ranks := int(ceil(float(battle.player.soldiers) / float(FILES)))
+	var along := float(ranks) * step.x + 8.0
+	var across := float(FILES - 1) * step.y + 8.0
+	draw_set_transform(center_px, angle, Vector2.ONE)
+	draw_rect(Rect2(-along / 2.0, -across / 2.0, along, across), color, false, 2.0)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 func _draw_regiment(reg: Regiment, color: Color) -> void:
 	var center := _to_screen(reg.pos)
 	var body_color := color.darkened(0.6) if reg.routed else color
@@ -141,7 +168,10 @@ func _draw_label(reg: Regiment, center: Vector2, ranks: int) -> void:
 	var status := "ROUTED"
 	var status_color := Color(0.95, 0.35, 0.3)
 	if not reg.routed:
-		if reg.marching:
+		if reg.about_face_left > 0.0:
+			status = "ABOUT-FACE %.1f s" % reg.about_face_left
+			status_color = Color(0.85, 0.6, 0.95)
+		elif reg.marching:
 			status = "MARCHING"
 			status_color = Color(0.55, 0.8, 0.95)
 		elif reg.can_fire(battle.distance_m):
