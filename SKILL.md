@@ -37,6 +37,7 @@ CREDITS.md
 
 ## Game mechanics
 Read `GAME_MECHANICS.md` before changing combat, morale, movement or economy. Update it in the same change.
+Numbers reuse `docs/C2_MODDING_REFERENCE.md` where the original publishes them (ranges, reload, village guards, morale build-up) — don't invent parallel values. Values marked **(reading)** there are untested starting values.
 
 ## Architecture rules
 - `sim/` never reads from `view/`. The view reads simulation state and draws it.
@@ -120,5 +121,7 @@ Check dates, commanders, uniforms and orders of battle against sources before pu
 
 ## Open decisions
 - Which side the player leads: Habsburg, Hungarian or both.
-- Whether to keep an economy and village capture, or battles only.
 - Game title and final art direction.
+
+## Decided
+- 2026-12-30: keep the economy and village capture — the base game is a strategy game (villages, powder, recruits, victory conditions), not battles only. Milestone plan: `docs/PROGRESS.md`.

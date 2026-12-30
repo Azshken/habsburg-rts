@@ -16,13 +16,14 @@ Nothing in progress.
 - Task 008: visible formation changes — soldiers run into slot layouts during the 4 s change; re-form outlives the window until the last soldier arrives; compact square (2.0 m spacing); casualties close ranks into the adapted layout; fixed formation change aborting on depleted regiments. Playtested, works.
 
 ## Next
-- user's written ideas not yet handed over — queue as briefs when available
+- Plan (2026-12-30, from `docs/C2_MODDING_REFERENCE.md`): Phase A base strategy game — 009 villages + capture (brief written), 010 powder & supplies, 011 recruits, 012 victory/defeat, 013 minimal enemy AI. Phase B individual units — unit-type stat blocks (fusilier three-zone fire from the reference), cavalry, artillery.
 - barracks entity deferred — see Decisions
 
 ## Decisions
 - Godot 4, typed GDScript, 2D sprites
 - Morale, controls and stand-ground decisions recorded in `GAME_MECHANICS.md` (2026-12-29)
 - 2026-12-30: rally removed — a rout must feel like real lost progress. Routed regiment panics and flees at 10 m/s until out of the enemy's shooting range or 20 s, then halts and returns to player control with morale 40. Barracks / return-to-barracks deferred: no barracks entity in the prototype yet.
+- 2026-12-30: economy and village capture kept (SKILL.md open decision resolved). Unit and village numbers reuse `docs/C2_MODDING_REFERENCE.md` where published; **(reading)** values are untested starting values.
 
 ## Known problems
 - No camera: regiments can march off-screen (fine for 300 m prototype)
