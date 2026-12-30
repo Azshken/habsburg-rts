@@ -110,6 +110,13 @@ func player_stop() -> void:
 	player.stop()
 
 
+## Player order (1/2/3): change the blue regiment's formation.
+func player_change_formation(formation: int) -> void:
+	if over:
+		return
+	player.change_formation(formation)
+
+
 ## Hands the queued view effects to the view and clears the queue.
 func drain_events() -> Array[VolleyEvent]:
 	var out := pending_events

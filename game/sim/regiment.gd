@@ -44,8 +44,24 @@ var turn_target := Vector2.ZERO
 ## While it counts down the regiment holds position; 0 means not winding up.
 var about_face_left := 0.0
 
+## Formations (task 006). `formation` is the settled shape; while a change is
+## pending the regiment keeps its old shape but gets no formation bonus.
+enum Formation { LINE, COLUMN, SQUARE }
+const NO_FORMATION := -1
+var formation: Formation = Formation.LINE
+var pending_formation: int = NO_FORMATION
+var formation_change_left: float = 0.0
+
+## Stand-ground (task 006): seconds currently idle in a stand-ground formation,
+## and whether that idle time has reached the data/ threshold.
+var idle_s: float = 0.0
+var stand_ground_active: bool = false
+
 ## Within this many meters of the destination counts as arrived.
 const ARRIVE_EPSILON_M := 2.0
+## Fixed-tick timers can accumulate a tiny floating-point shortfall; treating
+## sub-microsecond remainders as zero keeps 4 s / 60 s / 5 s exact in tests.
+const TIME_EPSILON_S := 0.000001
 
 
 static func create(p_stats: UnitStats, p_facing: Vector2) -> Regiment:
@@ -64,12 +80,16 @@ static func create(p_stats: UnitStats, p_facing: Vector2) -> Regiment:
 func issue_move(target: Vector2) -> void:
 	if routed:
 		return
+	if formation == Formation.SQUARE:
+		stop()
+		return
 	move_target = target
 	marching = true
 	key_move = Vector2.ZERO
 	turn_hold = 0.0
 	aiming_turn = false
 	turning_to = false
+	_reset_stand_ground()
 
 
 ## Order: keyboard movement relative to facing. Non-zero input cancels an
@@ -77,9 +97,13 @@ func issue_move(target: Vector2) -> void:
 func set_key_move(fwd: float, side: float) -> void:
 	if routed:
 		return
+	if formation == Formation.SQUARE:
+		key_move = Vector2.ZERO
+		return
 	key_move = Vector2(side, fwd)
 	if key_move != Vector2.ZERO:
 		marching = false
+		_reset_stand_ground()
 
 
 ## Order: hold to rotate (Q left, E right) at the data/ turn rate.
@@ -90,6 +114,7 @@ func set_turn_hold(dir: float) -> void:
 	turn_hold = clampf(dir, -1.0, 1.0)
 	if turn_hold != 0.0:
 		marching = false
+		_reset_stand_ground()
 
 
 ## Order: aim a small turn step (Shift+Q left / Shift+E right) of
@@ -107,6 +132,7 @@ func aim_turn(left: bool) -> void:
 	else:
 		aim_turn_facing = facing.rotated(-angle if left else angle).normalized()
 		aiming_turn = true
+	_reset_stand_ground()
 
 
 ## Order: Shift release — execute the aimed step, if one is pending. The
@@ -119,6 +145,7 @@ func execute_aim_turn() -> void:
 	turn_target = aim_turn_facing
 	turning_to = true
 	marching = false
+	_reset_stand_ground()
 
 
 ## Order: cancel a pending aim without executing it.
@@ -138,6 +165,32 @@ func about_face() -> void:
 	turn_hold = 0.0
 	aiming_turn = false
 	turning_to = false
+	_reset_stand_ground()
+
+
+## Order (1/2/3): change formation. The change takes formation_change_s from
+## data/; the old shape stays active until it completes, but no formation bonus
+## applies while changing. A routed regiment cannot reorganize.
+func change_formation(new_formation: int) -> void:
+	if routed:
+		return
+	if new_formation == formation and formation_change_left <= 0.0:
+		return
+	pending_formation = new_formation
+	formation_change_left = stats.formation_change_s
+	stop()
+
+
+func is_changing_formation() -> bool:
+	return formation_change_left > 0.0
+
+
+## Current march speed. The column bonus only applies once the formation has
+## settled; a regiment caught changing marches at the normal speed.
+func current_march_speed_mps() -> float:
+	if is_changing_formation() or formation != Formation.COLUMN:
+		return stats.march_speed_mps
+	return stats.march_speed_mps * stats.column_march_speed_multiplier
 
 
 ## Order (X): halt. Cancels any march order, held keyboard control and any
@@ -149,6 +202,7 @@ func stop() -> void:
 	aiming_turn = false
 	turning_to = false
 	about_face_left = 0.0
+	_reset_stand_ground()
 
 
 func can_fire(distance_m: float) -> bool:
@@ -179,7 +233,8 @@ func fire_volley(target: Regiment, distance_m: float, rng: RandomNumberGenerator
 ## attack comes from flank or rear (task 005). Routs at or below rout_morale.
 func apply_hits(hits: int, morale_mult: float = 1.0) -> void:
 	soldiers = maxi(0, soldiers - hits)
-	morale -= float(hits) * stats.morale_per_hit * morale_mult
+	var stand_ground_mult := 1.0 - stats.stand_ground_morale_reduction if stand_ground_active else 1.0
+	morale -= float(hits) * stats.morale_per_hit * morale_mult * stand_ground_mult
 	if morale <= stats.rout_morale:
 		routed = true
 
@@ -210,8 +265,58 @@ func is_destroyed() -> bool:
 
 func tick(dt: float) -> void:
 	reload_left = maxf(0.0, reload_left - dt)
+	# Stand-ground is checked before the formation change finishes so the idle
+	# timer starts on the first full tick after the new shape settles.
+	_tick_stand_ground(dt)
+	_tick_formation(dt)
 	_tick_regen(dt)
 	_tick_movement(dt)
+
+
+## Finishes a pending formation change. While it runs, `formation` stays on the
+## old shape and formation bonuses stay disabled.
+func _tick_formation(dt: float) -> void:
+	if formation_change_left <= 0.0:
+		return
+	formation_change_left = maxf(0.0, formation_change_left - dt)
+	if formation_change_left <= TIME_EPSILON_S and pending_formation != NO_FORMATION:
+		formation_change_left = 0.0
+		formation = pending_formation
+		pending_formation = NO_FORMATION
+
+
+## Stand-ground (task 006): idle time in line or square. Moving, turning or
+## issuing an order resets it; column gets no stand-ground bonus.
+func _tick_stand_ground(dt: float) -> void:
+	if routed or is_changing_formation() or _is_moving_or_turning():
+		_reset_stand_ground()
+		return
+	var threshold := _stand_ground_threshold_s()
+	if threshold <= 0.0:
+		_reset_stand_ground()
+		return
+	idle_s += dt
+	stand_ground_active = idle_s >= threshold - TIME_EPSILON_S
+
+
+func _stand_ground_threshold_s() -> float:
+	match formation:
+		Formation.LINE:
+			return stats.stand_ground_line_idle_s
+		Formation.SQUARE:
+			return stats.stand_ground_square_idle_s
+		_:
+			return 0.0
+
+
+func _is_moving_or_turning() -> bool:
+	return marching or key_move != Vector2.ZERO or turn_hold != 0.0 \
+			or aiming_turn or turning_to or about_face_left > 0.0
+
+
+func _reset_stand_ground() -> void:
+	idle_s = 0.0
+	stand_ground_active = false
 
 
 ## Morale regenerates up to the dynamic maximum, never above (task 005). A
@@ -253,7 +358,7 @@ func _tick_movement(dt: float) -> void:
 		# right of facing in a y-down 2D frame, same convention as the view
 		var right := Vector2(-facing.y, facing.x)
 		var dir := facing * key_move.y + right * key_move.x
-		pos += dir.normalized() * stats.march_speed_mps * dt
+		pos += dir.normalized() * current_march_speed_mps() * dt
 	else:
 		_tick_march(dt)
 
@@ -277,6 +382,6 @@ func _tick_march(dt: float) -> void:
 	else:
 		facing = facing.rotated(signf(angle) * max_turn).normalized()
 	if facing.dot(dir) > 0.0:
-		var next := pos + facing * (stats.march_speed_mps * dt)
+		var next := pos + facing * (current_march_speed_mps() * dt)
 		if next.distance_to(move_target) < dist:
 			pos = next

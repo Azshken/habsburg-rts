@@ -25,6 +25,9 @@ func _initialize() -> void:
 	_test_turn_hold_smooth()
 	_test_x_stop()
 	_test_key_commands_routed_and_routed_gate()
+	_test_formation_change()
+	_test_square_cannot_move()
+	_test_stand_ground()
 	if _failures == 0:
 		print("PASS: %d checks, 0 failures" % _checks)
 		quit(0)
@@ -440,3 +443,103 @@ func _test_key_commands_routed_and_routed_gate() -> void:
 	_check(not b2.player.can_fire(b2.distance_m), "cannot fire while key-moving")
 	b2.player_stop()
 	_check(b2.player.can_fire(b2.distance_m), "X restores the ability to fire")
+
+
+## Task 006: formation changes take 4 s and confer no bonus while changing.
+func _test_formation_change() -> void:
+	var s := _stats()
+	_check(is_equal_approx(s.formation_change_s, 4.0), "formation change is 4 s (data/)")
+	_check(s.column_march_speed_multiplier > 1.0, "column marches faster (data/)")
+	var r := Regiment.create(s, Vector2.RIGHT)
+	_check(r.formation == Regiment.Formation.LINE, "regiments start in line")
+	r.change_formation(Regiment.Formation.COLUMN)
+	_check(r.pending_formation == Regiment.Formation.COLUMN, "column change is pending")
+	_check(r.formation == Regiment.Formation.LINE, "the old shape stays active while changing")
+	_check(is_equal_approx(r.formation_change_left, s.formation_change_s), "the change timer starts at 4 s")
+	r.issue_move(Vector2(100.0, 0.0))
+	r.tick(Battle.TICK)
+	_check(is_equal_approx(r.pos.x, s.march_speed_mps * Battle.TICK), \
+			"no column speed bonus while changing")
+	for i in 78:
+		r.tick(Battle.TICK)
+	_check(r.is_changing_formation() and r.formation == Regiment.Formation.LINE, \
+			"still changing after 3.95 s")
+	r.tick(Battle.TICK)
+	_check(not r.is_changing_formation() and r.formation == Regiment.Formation.COLUMN, \
+			"column forms after the full 4 s")
+	_check(is_equal_approx(r.current_march_speed_mps(), \
+			s.march_speed_mps * s.column_march_speed_multiplier), \
+			"settled column uses the data/ speed multiplier")
+	# Changing away from column also removes the bonus until the change ends.
+	var r2 := Regiment.create(s, Vector2.RIGHT)
+	r2.change_formation(Regiment.Formation.COLUMN)
+	for i in 80:
+		r2.tick(Battle.TICK)
+	r2.change_formation(Regiment.Formation.LINE)
+	r2.issue_move(Vector2(100.0, 0.0))
+	r2.tick(Battle.TICK)
+	_check(is_equal_approx(r2.pos.x, s.march_speed_mps * Battle.TICK), \
+			"no column bonus while changing back to line")
+
+
+## Task 006: square cannot move. March orders are ignored and held keyboard
+## movement is halted.
+func _test_square_cannot_move() -> void:
+	var r := Regiment.create(_stats(), Vector2.RIGHT)
+	r.issue_move(Vector2(50.0, 0.0))
+	r.change_formation(Regiment.Formation.SQUARE)
+	_check(not r.marching, "ordering square halts an active march")
+	for i in 80:
+		r.tick(Battle.TICK)
+	_check(r.formation == Regiment.Formation.SQUARE, "square forms after 4 s")
+	r.issue_move(Vector2(100.0, 0.0))
+	_check(not r.marching, "a march order is ignored in square")
+	r.tick(Battle.TICK)
+	_check(r.pos == Vector2.ZERO, "an ignored march order does not move square")
+	r.set_key_move(1.0, 0.0)
+	_check(r.key_move == Vector2.ZERO, "keyboard movement is ignored in square")
+	r.tick(Battle.TICK)
+	_check(r.pos == Vector2.ZERO, "square does not move")
+	var b := Battle.make()
+	b.player.change_formation(Regiment.Formation.SQUARE)
+	for i in 80:
+		b.player.tick(Battle.TICK)
+	b.order_player_move(Vector2(-700.0, 0.0))
+	_check(not b.player.marching, "Battle routes a square march order and it is ignored")
+
+
+## Task 006: stand-ground timers start after the data/ idle time and cut morale
+## loss by 25%. Moving or ordering resets the timer; column does not gain it.
+func _test_stand_ground() -> void:
+	var s := _stats()
+	_check(is_equal_approx(s.stand_ground_line_idle_s, 60.0), "line stand-ground timer is 60 s (data/)")
+	_check(is_equal_approx(s.stand_ground_square_idle_s, 5.0), "square stand-ground timer is 5 s (data/)")
+	_check(is_equal_approx(s.stand_ground_morale_reduction, 0.25), "stand-ground cuts morale loss 25% (data/)")
+	var line := Regiment.create(s, Vector2.RIGHT)
+	for i in 1199:
+		line.tick(Battle.TICK)
+	_check(not line.stand_ground_active and line.idle_s < s.stand_ground_line_idle_s, \
+			"line stand-ground has not started before 60 s")
+	line.tick(Battle.TICK)
+	_check(line.stand_ground_active, "line stand-ground starts at 60 s")
+	line.set_key_move(1.0, 0.0)
+	_check(not line.stand_ground_active and line.idle_s == 0.0, \
+			"moving resets the stand-ground timer")
+	var square := Regiment.create(s, Vector2.RIGHT)
+	square.change_formation(Regiment.Formation.SQUARE)
+	for i in 179:
+		square.tick(Battle.TICK)
+	_check(square.formation == Regiment.Formation.SQUARE and not square.stand_ground_active, \
+			"square stand-ground has not started after 4 s of change + 4.95 s idle")
+	square.tick(Battle.TICK)
+	_check(square.stand_ground_active, "square stand-ground starts after 5 s idle")
+	var before := square.morale
+	square.apply_hits(20)
+	_check(is_equal_approx(before - square.morale, \
+			20.0 * s.morale_per_hit * (1.0 - s.stand_ground_morale_reduction)), \
+			"stand-ground cuts the morale loss from 20 hits by 25%")
+	var column := Regiment.create(s, Vector2.RIGHT)
+	column.change_formation(Regiment.Formation.COLUMN)
+	for i in 1200:
+		column.tick(Battle.TICK)
+	_check(not column.stand_ground_active, "column does not gain stand-ground")

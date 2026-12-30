@@ -31,6 +31,15 @@ extends Resource
 ## 160 m start to charge range (~10 m) in ~25 s closing, ~50 s marching alone.
 @export var march_speed_mps: float = 3.0
 @export var turn_rate_deg_per_s: float = 10.0
+## Formations (task 006). Changing formation takes formation_change_s; while a
+## change is pending the regiment gets no formation bonus. Column multiplies the
+## normal march speed. Stand-ground starts after the formation's idle time and
+## reduces incoming morale loss by stand_ground_morale_reduction.
+@export var formation_change_s: float = 4.0
+@export var column_march_speed_multiplier: float = 1.5
+@export var stand_ground_line_idle_s: float = 60.0
+@export var stand_ground_square_idle_s: float = 5.0
+@export var stand_ground_morale_reduction: float = 0.25
 ## Keyboard controls (task 004, revised after playtest 1): the small turn step
 ## Shift+Q/E aims (180°/8). Plain Q/E is always a smooth hold — no tap timing.
 @export var aim_turn_step_deg: float = 22.5

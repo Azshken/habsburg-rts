@@ -6,13 +6,14 @@ extends CanvasLayer
 var _info: Label
 var _morale: Label
 var _result: Label
+var _battle: Battle
 
 
 func _ready() -> void:
 	layer = 10
 	_info = Label.new()
 	_info.position = Vector2(16, 12)
-	_info.text = "Left-click — select blue · Right-click hold — aim march, release — execute\nW/S step · A/D sidestep (relative to facing) · Q/E hold — rotate · Shift+Q/E — accumulate 22.5° steps, release Shift to execute\nR — about-face (1 s wind-up) · X — stop · SPACE — fire (only when halted & READY) · Red fires on its own · Backspace — restart"
+	_info.text = "Left-click — select blue · Right-click hold — aim march, release — execute\nW/S step · A/D sidestep (relative to facing) · Q/E hold — rotate · Shift+Q/E — accumulate 22.5° steps, release Shift to execute\n1/2/3 — line/column/square (4 s change) · R — about-face (1 s wind-up) · X — stop · SPACE — fire (only when halted & READY) · Red fires on its own · Backspace — restart"
 	_info.add_theme_font_size_override("font_size", 18)
 	_info.add_theme_color_override("font_color", Color(0.92, 0.92, 0.86))
 	add_child(_info)
@@ -36,6 +37,7 @@ func _ready() -> void:
 
 
 func refresh(b: Battle) -> void:
+	_battle = b
 	_morale.text = _morale_line("BLUE", b.player) + "\n" + _morale_line("RED", b.enemy)
 	_result.visible = b.over
 	if not b.over:
@@ -48,14 +50,49 @@ func refresh(b: Battle) -> void:
 		_result.text = "BOTH REGIMENTS BROKE\nEach side routed — neither can fight. A draw.\n\nPress Backspace to restart"
 
 
-## One morale line per regiment (task 005): men, morale current/max, and the
-## rally countdown while routed and out of enemy range.
+## One morale line per regiment (task 005/006): men, morale, formation and
+## whether stand-ground is active, plus the rally countdown while routed.
 func _morale_line(regiment_name: String, r: Regiment) -> String:
-	var line := "%s · %d/%d men · morale %d / %d" % [regiment_name, r.soldiers, \
-			r.stats.starting_soldiers, maxi(0, roundi(r.morale)), roundi(r.morale_max())]
+	var line := "%s · %d/%d men · morale %d / %d · %s" % [regiment_name, \
+			r.soldiers, r.stats.starting_soldiers, maxi(0, roundi(r.morale)), \
+			roundi(r.morale_max()), _formation_label(r)]
+	if r.stand_ground_active:
+		line += " · STAND GROUND"
 	if r.routed:
 		if r.out_of_range_s > 0.0:
 			line += " · ROUTED — rallies in %.0f s" % (r.stats.rally_delay_s - r.out_of_range_s)
 		else:
 			line += " · ROUTED"
 	return line
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _battle == null or _battle.over:
+		return
+	if event is InputEventKey and not event.echo and event.pressed:
+		match event.keycode:
+			KEY_1:
+				_battle.player_change_formation(Regiment.Formation.LINE)
+			KEY_2:
+				_battle.player_change_formation(Regiment.Formation.COLUMN)
+			KEY_3:
+				_battle.player_change_formation(Regiment.Formation.SQUARE)
+
+
+func _formation_label(r: Regiment) -> String:
+	var current := _formation_name(r.formation)
+	if r.is_changing_formation():
+		return "%s→%s %.1fs" % [current, _formation_name(r.pending_formation), r.formation_change_left]
+	return current
+
+
+func _formation_name(formation: int) -> String:
+	match formation:
+		Regiment.Formation.LINE:
+			return "LINE"
+		Regiment.Formation.COLUMN:
+			return "COLUMN"
+		Regiment.Formation.SQUARE:
+			return "SQUARE"
+		_:
+			return "LINE"

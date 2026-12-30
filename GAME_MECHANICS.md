@@ -29,7 +29,7 @@ Take villages → raise regiments → move them in good order → win the firefi
 | Square | Stopping cavalry | Cannot move | [C2] |
 
 - **[C2]** Lines can fire by ranks, one rank shooting while another reloads.
-- **[Ours]** Changing formation takes 4 s. A regiment caught changing gets no formation bonus.
+- **[Ours]** Keys 1/2/3 select line, column or square. Changing formation takes 4 s (`formation_change_s`); a regiment caught changing gets no formation bonus. Column marches at `column_march_speed_multiplier` (1.5×) the normal march speed. Square ignores march orders and halts held movement.
 
 ## Shooting
 - **[C2]** Damage falls with distance, reloading is slow, and shots consume coal. Without it, troops cannot reload.
@@ -63,7 +63,7 @@ Worked example: 120 men, fresh regiment (morale 95: 65 base + 3 command figures)
 
 ## Stand ground
 - **[C2]** Troops left standing in position gain a defense bonus.
-- **[Ours]** Replaces "fortification". It starts after 60 s idle in line and 5 s idle in square. For now it gives 25% less morale loss. Defense and melee bonuses come with the melee task.
+- **[Ours]** Replaces "fortification". It starts after 60 s idle in line (`stand_ground_line_idle_s`) and 5 s idle in square (`stand_ground_square_idle_s`); moving or issuing an order resets it. For now it gives 25% less morale loss (`stand_ground_morale_reduction`). Defense and melee bonuses come with the melee task.
 
 ## Melee and cavalry
 - **[C2]** Cavalry tires quickly at the gallop. Heavy cavalry charges hit morale hard.
