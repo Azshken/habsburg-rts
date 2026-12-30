@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://game/data/economy.gd" id="1_econ"]
+
+[resource]
+script = ExtResource("1_econ")
+starting_powder = 100.0
+starting_supplies = 50.0
+powder_per_village_per_s = 0.5
+supplies_per_village_per_s = 1.0
+powder_per_volley = 5.0

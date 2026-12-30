@@ -28,6 +28,17 @@ var pending_events: Array[VolleyEvent] = []
 ## on their own.
 var villages: Array[Village] = []
 
+## Powder and supplies per side (task 010). Villages owned by a side produce
+## both per second (data/); every volley that fires spends powder_per_volley
+## from the shooter's stockpile — a side with less cannot fire (no hits, no
+## reload). Supplies only accumulate for now; spending them is task 011.
+## No stockpile cap yet (follow-up).
+var economy: EconomyRules
+var powder_player: float = 0.0
+var powder_enemy: float = 0.0
+var supplies_player: float = 0.0
+var supplies_enemy: float = 0.0
+
 var _accumulator := 0.0
 
 
@@ -46,6 +57,11 @@ static func make(separation_m: float = 160.0, seed_value: int = DEFAULT_SEED) ->
 	b.player.pos = Vector2(-separation_m / 2.0, 0.0)
 	b.enemy.pos = Vector2(separation_m / 2.0, 0.0)
 	b.enemy.reload_left = ENEMY_FIRST_VOLLEY_DELAY
+	b.economy = preload("res://game/data/economy.tres") as EconomyRules
+	b.powder_player = b.economy.starting_powder
+	b.powder_enemy = b.economy.starting_powder
+	b.supplies_player = b.economy.starting_supplies
+	b.supplies_enemy = b.economy.starting_supplies
 	return b
 
 
@@ -60,10 +76,12 @@ func step(delta: float) -> void:
 
 
 ## Player order: fire the blue regiment. Ignored when over, routed or reloading.
+## Also gated on powder (task 010): without enough powder the volley does not
+## fire at all — no hits, no reload.
 func player_volley() -> void:
 	if over:
 		return
-	var hits := player.fire_volley(enemy, distance_m, rng)
+	var hits := _fire_with_powder(player, enemy, true)
 	if hits > 0:
 		pending_events.append(VolleyEvent.make(Allegiance.PLAYER, hits))
 	_check_end()
@@ -128,6 +146,25 @@ func add_village(v: Village) -> void:
 	villages.append(v)
 
 
+## Fires shooter at target only if it has the powder for it (task 010):
+## spends powder_per_volley from the shooter's side stockpile, then fires.
+## Without enough powder nothing happens — no hits, no reload started.
+## Returns the hits landed (0 when the volley could not or did not fire).
+func _fire_with_powder(shooter: Regiment, target: Regiment, is_player: bool) -> int:
+	var dist := shooter.pos.distance_to(target.pos)
+	if not shooter.can_fire(dist):
+		return 0
+	if is_player:
+		if powder_player < economy.powder_per_volley:
+			return 0
+		powder_player -= economy.powder_per_volley
+	else:
+		if powder_enemy < economy.powder_per_volley:
+			return 0
+		powder_enemy -= economy.powder_per_volley
+	return shooter.fire_volley(target, dist, rng)
+
+
 ## Hands the queued view effects to the view and clears the queue.
 func drain_events() -> Array[VolleyEvent]:
 	var out := pending_events
@@ -140,16 +177,35 @@ func _tick(dt: float) -> void:
 	enemy.tick(dt)
 	_tick_panic(dt)
 	_tick_villages(dt)
+	_tick_economy(dt)
 	# Red fires automatically whenever it is ready.
-	var hits := enemy.fire_volley(player, distance_m, rng)
+	var hits := _fire_with_powder(enemy, player, false)
 	if hits > 0:
 		pending_events.append(VolleyEvent.make(Allegiance.ENEMY, hits))
 	_check_end()
 
 
+## Villages (task 010): every village owned by a side produces powder and
+## supplies for that side at the data/ rates. Neutral villages produce
+## nothing. No cap: stockpiles grow without bound (follow-up).
+func _tick_economy(dt: float) -> void:
+	for v in villages:
+		match v.owner:
+			Village.Owner.PLAYER:
+				powder_player += economy.powder_per_village_per_s * dt
+				supplies_player += economy.supplies_per_village_per_s * dt
+			Village.Owner.ENEMY:
+				powder_enemy += economy.powder_per_village_per_s * dt
+				supplies_enemy += economy.supplies_per_village_per_s * dt
+			_:
+				pass
+
+
 ## Villages (task 009): the militia garrison ticks, panics and fires like any
 ## regiment, and the capture hold advances. Militia volleys queue no view
 ## events — the flash lines are drawn between the two armies' regiments.
+## Militia volleys do not spend powder yet (follow-up: the garrison fights
+## for its village, not for a side's stockpile).
 func _tick_villages(dt: float) -> void:
 	for v in villages:
 		v.militia.tick(dt)

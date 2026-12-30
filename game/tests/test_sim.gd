@@ -44,6 +44,13 @@ func _initialize() -> void:
 	_test_capture_recapture_and_own_hold()
 	_test_militia_fires_at_nearest_regiment()
 	_test_militia_panic_flees_and_recovers()
+	_test_economy_data()
+	_test_starting_stockpiles()
+	_test_village_production()
+	_test_enemy_village_production()
+	_test_volley_spends_powder()
+	_test_no_powder_player_cannot_fire()
+	_test_no_powder_enemy_cannot_fire()
 	if _failures == 0:
 		print("PASS: %d checks, 0 failures" % _checks)
 		quit(0)
@@ -1074,3 +1081,135 @@ func _test_militia_panic_flees_and_recovers() -> void:
 	_check(is_equal_approx(v.militia.morale, v.militia.stats.panic_recover_morale), \
 			"the garrison recovers at the data/ morale")
 	_check(v.militia.pos.x < v.pos.x, "the garrison flees away from the player")
+
+
+## Task 010 data: rates, starting stockpiles and the volley powder cost live
+## in data/ (game/data/economy.tres). The volley cost follows the C2
+## reference (fusilier: 5 coal per shot).
+func _test_economy_data() -> void:
+	var e := _economy()
+	_check(is_equal_approx(e.powder_per_volley, 5.0), \
+			"a volley costs 5 powder (C2 reference: 5 coal per shot)")
+	_check(e.powder_per_village_per_s > 0.0 and e.supplies_per_village_per_s > 0.0, \
+			"village production rates are positive (data/)")
+	_check(e.starting_powder >= 0.0 and e.starting_supplies >= 0.0, \
+			"starting stockpiles are non-negative (data/)")
+
+
+func _economy() -> EconomyRules:
+	return preload("res://game/data/economy.tres") as EconomyRules
+
+
+## Task 010: a battle starts with the data/ stockpiles for both sides.
+func _test_starting_stockpiles() -> void:
+	var b := Battle.make()
+	var e := _economy()
+	_check(is_equal_approx(b.powder_player, e.starting_powder), \
+			"the player starts with the data/ powder")
+	_check(is_equal_approx(b.powder_enemy, e.starting_powder), \
+			"the enemy starts with the data/ powder")
+	_check(is_equal_approx(b.supplies_player, e.starting_supplies), \
+			"the player starts with the data/ supplies")
+	_check(is_equal_approx(b.supplies_enemy, e.starting_supplies), \
+			"the enemy starts with the data/ supplies")
+
+
+## Task 010: each village owned by a side produces powder and supplies for
+## that side per second at the data/ rates; a neutral village produces
+## nothing. Armies 800 m apart: no volleys interfere.
+func _test_village_production() -> void:
+	var b := _village_battle()
+	var e := _economy()
+	var v := b.villages[0]
+	# Neutral: nothing accumulates.
+	for i in 20:
+		b.step(Battle.TICK)
+	_check(is_equal_approx(b.powder_player, e.starting_powder), \
+			"a neutral village produces no powder")
+	_check(is_equal_approx(b.supplies_player, e.starting_supplies), \
+			"a neutral village produces no supplies")
+	# Player-owned: 1 s of production at the data/ rates.
+	v.owner = Village.Owner.PLAYER
+	for i in 20:
+		b.step(Battle.TICK)
+	_check(absf(b.powder_player - (e.starting_powder + e.powder_per_village_per_s)) < 0.0001, \
+			"a player village produces the data/ powder per second")
+	_check(absf(b.supplies_player - (e.starting_supplies + e.supplies_per_village_per_s)) < 0.0001, \
+			"a player village produces the data/ supplies per second")
+	# The enemy's stockpiles are untouched by a player village.
+	_check(is_equal_approx(b.powder_enemy, e.starting_powder), \
+			"a player village does not feed the enemy")
+
+
+## Task 010: an enemy-owned village produces for the enemy only.
+func _test_enemy_village_production() -> void:
+	var b := _village_battle()
+	var e := _economy()
+	b.villages[0].owner = Village.Owner.ENEMY
+	for i in 20:
+		b.step(Battle.TICK)
+	_check(absf(b.powder_enemy - (e.starting_powder + e.powder_per_village_per_s)) < 0.0001, \
+			"an enemy village produces the data/ powder per second for red")
+	_check(absf(b.supplies_enemy - (e.starting_supplies + e.supplies_per_village_per_s)) < 0.0001, \
+			"an enemy village produces the data/ supplies per second for red")
+	_check(is_equal_approx(b.powder_player, e.starting_powder), \
+			"an enemy village does not feed the player")
+
+
+## Task 010: every volley that fires spends powder_per_volley from the
+## shooter's stockpile — player volleys and red's automatic volleys alike.
+## Firing never spends supplies in this task (they only accumulate).
+func _test_volley_spends_powder() -> void:
+	var b := Battle.make()
+	var e := _economy()
+	var supplies_before := b.supplies_player
+	b.player_volley()
+	_check(b.pending_events.size() == 1, "the volley fired (in range, ready)")
+	_check(absf(b.powder_player - (e.starting_powder - e.powder_per_volley)) < 0.0001, \
+			"a player volley spends the data/ powder cost")
+	_check(is_equal_approx(b.supplies_player, supplies_before), \
+			"firing does not spend supplies (task 011 spends them)")
+	# Red's automatic volley spends red's powder the same way.
+	b.drain_events()
+	b.enemy.reload_left = 0.0
+	b.step(Battle.TICK)
+	_check(b.pending_events.size() == 1, "red fired its automatic volley")
+	_check(absf(b.powder_enemy - (e.starting_powder - e.powder_per_volley)) < 0.0001, \
+			"an enemy volley spends the data/ powder cost")
+
+
+## Task 010: a side with less powder than a volley costs cannot fire — no
+## hits, no reload started, no powder spent. Applies to the player.
+func _test_no_powder_player_cannot_fire() -> void:
+	var b := Battle.make()
+	var e := _economy()
+	b.powder_player = e.powder_per_volley - 0.1  # just short
+	b.player_volley()
+	_check(b.pending_events.is_empty(), "without powder the volley does not fire")
+	_check(b.enemy.soldiers == 120, "without powder no hits land")
+	_check(b.player.reload_left == 0.0, "without powder no reload starts")
+	_check(is_equal_approx(b.powder_player, e.powder_per_volley - 0.1), \
+			"a blocked volley spends no powder")
+	# With exactly the cost it fires and drops to zero.
+	b.powder_player = e.powder_per_volley
+	b.player_volley()
+	_check(b.pending_events.size() == 1, "exactly the cost is enough to fire")
+	_check(is_equal_approx(b.powder_player, 0.0), "the last powder is spent")
+
+
+## Task 010: the powder gate applies to the enemy alike — red with too
+## little powder holds fire: no hits on the player, no reload started.
+func _test_no_powder_enemy_cannot_fire() -> void:
+	var b := Battle.make()
+	var e := _economy()
+	b.powder_enemy = e.powder_per_volley - 0.1
+	b.enemy.reload_left = 0.0  # ready to fire, but broke
+	b.step(Battle.TICK)
+	_check(b.player.soldiers == 120, "a powderless red lands no hits")
+	_check(b.enemy.reload_left == 0.0, "a powderless red does not reload")
+	_check(is_equal_approx(b.powder_enemy, e.powder_per_volley - 0.1), \
+			"a blocked red volley spends no powder")
+	# Once red has the powder it fires again.
+	b.powder_enemy = e.powder_per_volley
+	b.step(Battle.TICK)
+	_check(b.enemy.reload_left > 0.0, "red fires again once it has powder")

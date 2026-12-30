@@ -6,6 +6,7 @@ extends CanvasLayer
 var _info: Label
 var _morale: Label
 var _villages: Label
+var _economy: Label
 var _result: Label
 var _battle: Battle
 
@@ -33,6 +34,13 @@ func _ready() -> void:
 	_villages.add_theme_color_override("font_color", Color(0.92, 0.92, 0.86))
 	add_child(_villages)
 
+	# Task 010: powder and supplies stockpiles for both sides.
+	_economy = Label.new()
+	_economy.position = Vector2(16, 196)
+	_economy.add_theme_font_size_override("font_size", 20)
+	_economy.add_theme_color_override("font_color", Color(0.92, 0.92, 0.86))
+	add_child(_economy)
+
 	_result = Label.new()
 	_result.position = Vector2(0, 240)
 	_result.size = Vector2(1280, 240)
@@ -48,6 +56,7 @@ func refresh(b: Battle) -> void:
 	_battle = b
 	_morale.text = _morale_line("BLUE", b.player) + "\n" + _morale_line("RED", b.enemy)
 	_villages.text = _village_line(b)
+	_economy.text = _economy_line(b)
 	_result.visible = b.over
 	if not b.over:
 		return
@@ -86,6 +95,13 @@ func _village_line(b: Battle) -> String:
 			_:
 				neutral += 1
 	return "Villages — neutral %d · blue %d · red %d" % [neutral, blue, red]
+
+
+## Task 010: powder and supplies per side. Powder gates volleys (5 per shot);
+## supplies accumulate for recruiting (task 011).
+func _economy_line(b: Battle) -> String:
+	return "Powder — blue %.0f · red %.0f    Supplies — blue %.0f · red %.0f" % [ \
+			b.powder_player, b.powder_enemy, b.supplies_player, b.supplies_enemy]
 
 
 func _unhandled_input(event: InputEvent) -> void:
