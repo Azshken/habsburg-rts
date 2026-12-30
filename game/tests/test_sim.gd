@@ -28,6 +28,9 @@ func _initialize() -> void:
 	_test_x_stop()
 	_test_key_commands_routed_and_routed_gate()
 	_test_formation_change()
+	_test_formation_slots()
+	_test_re_form_no_teleport()
+	_test_casualty_adaptation()
 	_test_square_cannot_move()
 	_test_stand_ground()
 	if _failures == 0:
@@ -600,6 +603,179 @@ func _test_formation_change() -> void:
 	r2.tick(Battle.TICK)
 	_check(is_equal_approx(r2.pos.x, s.march_speed_mps * Battle.TICK), \
 			"no column bonus while changing back to line")
+
+
+## Task 008: slot layouts — line wide/shallow, column narrow/deep, square a
+## hollow block; idle soldiers stand exactly on their formation's slots.
+func _test_formation_slots() -> void:
+	var s := _stats()
+	_check(is_equal_approx(s.re_form_speed_mps, 6.0), "soldiers re-form at 6 m/s (data/)")
+	_check(s.line_files > s.column_files, "line spreads wider than column (data/)")
+	var r := Regiment.create(s, Vector2.RIGHT)
+	var line := r.formation_slots(Regiment.Formation.LINE)
+	_check(line.size() == 120, "every soldier has a line slot")
+	_check(r.soldier_offsets == line, "a fresh regiment stands in its line slots")
+	var line_wide := _slot_span(line, true)
+	var line_deep := _slot_span(line, false)
+	_check(line_wide > line_deep * 4.0, \
+			"line is wide and shallow (%.0f x %.0f m)" % [line_wide, line_deep])
+	var column := r.formation_slots(Regiment.Formation.COLUMN)
+	_check(_slot_span(column, true) < line_wide and _slot_span(column, false) > line_deep, \
+			"column is narrow and deep")
+	var square := r.formation_slots(Regiment.Formation.SQUARE)
+	_check(square.size() == 120, "every soldier has a square slot")
+	_check(_slot_span(square, true) > line_deep and _slot_span(square, false) > line_deep, \
+			"square is a block around the centre")
+	# Hollow: every slot lies on the bounding-box edge — the middle is empty.
+	var half_wide := _slot_span(square, true) / 2.0
+	var half_deep := _slot_span(square, false) / 2.0
+	var hollow := true
+	for off in square:
+		var on_edge := is_equal_approx(absf(off.y), half_wide) \
+				or is_equal_approx(absf(off.x), half_deep)
+		if not on_edge:
+			hollow = false
+	_check(hollow, "the square is hollow — no slots in the middle")
+	# The ring is roughly a world square, not a long rectangle.
+	_check(absf(_slot_span(square, true) - _slot_span(square, false)) \
+			< 0.1 * _slot_span(square, true), "the square is as wide as it is deep")
+	# Compact block, not a spread ring: the square is at most half the line's
+	# frontage across, packed at the data/ square spacing.
+	_check(_slot_span(square, true) <= line_wide / 2.0, \
+			"the square is a compact block (%.0f m across a %.0f m line)" % \
+			[_slot_span(square, true), line_wide])
+	_check(is_equal_approx(s.square_slot_spacing_m, 2.0), "square walls pack at 2 m (data/)")
+
+
+## Task 008 follow-up: layouts adapt to the surviving soldier count. Casualties
+## re-form the survivors into the adapted layout, and formation orders work on
+## a depleted regiment (the old full-strength slots made changes fail).
+func _test_casualty_adaptation() -> void:
+	var s := _stats()
+	var r := Regiment.create(s, Vector2.RIGHT)
+	r.apply_hits(40, 1.0)
+	_check(r.soldiers == 80, "casualties remove soldiers")
+	_check(r.soldier_offsets.size() == 80, "slots resize to the surviving count")
+	_check(not r.re_form_targets.is_empty(), "survivors re-form into the adapted layout")
+	var line80 := r.formation_slots(Regiment.Formation.LINE)
+	_check(line80.size() == 80, "the adapted line layout has one slot per survivor")
+	var t := 0.0
+	while not r.re_form_targets.is_empty() and t < 60.0:
+		r.tick(Battle.TICK)
+		t += Battle.TICK
+	_check(_same_slot_multiset(r.soldier_offsets, line80), \
+			"idle survivors stand on the adapted line layout")
+	r.change_formation(Regiment.Formation.SQUARE)
+	_check(r.re_form_targets.size() == 80, "a depleted regiment can change formation")
+	t = 0.0
+	while not r.re_form_targets.is_empty() and t < 60.0:
+		r.tick(Battle.TICK)
+		t += Battle.TICK
+	_check(_same_slot_multiset(r.soldier_offsets, r.formation_slots(Regiment.Formation.SQUARE)), \
+			"the depleted square re-form ends on its layout")
+
+
+## Task 008: soldiers run from their current positions into the new slots —
+## no teleporting, arrivals are progressive, and once the re-form is done the
+## regiment matches the formation layout exactly.
+func _test_re_form_no_teleport() -> void:
+	var s := _stats()
+	var r := Regiment.create(s, Vector2.RIGHT)
+	var start := r.soldier_offsets.duplicate()
+	var step := s.re_form_speed_mps * Battle.TICK
+	r.change_formation(Regiment.Formation.COLUMN)
+	_check(not r.re_form_targets.is_empty(), "a formation change starts a re-form")
+	_check(r.formation == Regiment.Formation.LINE, "the re-form runs while the old shape is active")
+	r.tick(Battle.TICK)
+	var running := 0
+	for i in r.soldiers:
+		var moved := r.soldier_offsets[i] - start[i]
+		_check(moved.length() <= step + 0.0001, \
+				"soldier %d moves at most one tick of re-form speed" % i)
+		var to_target := r.re_form_targets[i] - start[i]
+		if to_target.length() > step:
+			_check(is_equal_approx(moved.dot(to_target.normalized()), step), \
+					"soldier %d runs straight toward its slot" % i)
+			running += 1
+	_check(running > 80, "most soldiers are still running after one tick (%d)" % running)
+	# No snapping: past the 4 s window the stragglers are still running, and
+	# nobody has moved further than speed x time.
+	for i in 78:
+		r.tick(Battle.TICK)
+	_check(r.is_changing_formation(), "the 4 s change window is still open at 3.95 s")
+	for i in r.soldiers:
+		var moved := r.soldier_offsets[i] - start[i]
+		_check(moved.length() <= step * 79 + 0.01, \
+       		"soldier %d never teleports (displacement <= speed x time)" % i)
+	# The re-form runs until every soldier is in its slot.
+	var t := 0.0
+	while not r.re_form_targets.is_empty() and t < 60.0:
+		r.tick(Battle.TICK)
+		t += Battle.TICK
+	_check(r.re_form_targets.is_empty(), "the re-form completes (%.1f s)" % t)
+	var column_slots := r.formation_slots(Regiment.Formation.COLUMN)
+	# The greedy nearest-slot assignment permutes which soldier ends on which
+	# slot, so the final positions must cover the layout as a multiset.
+	_check(_same_slot_multiset(r.soldier_offsets, column_slots), \
+			"after the re-form every soldier stands on a column slot")
+	# Ordering a change mid-re-form retargets from the soldiers' current
+	# positions — no snap back to the old formation's slots.
+	for i in 20:
+		r.tick(Battle.TICK)
+	var mid := r.soldier_offsets.duplicate()
+	r.change_formation(Regiment.Formation.SQUARE)
+	_check(not r.re_form_targets.is_empty(), "a new order during re-form starts a new one")
+	r.tick(Battle.TICK)
+	var retargeted := true
+	for i in r.soldiers:
+		var moved := r.soldier_offsets[i] - mid[i]
+		if moved.length() > step + 0.0001:
+			retargeted = false
+	_check(retargeted, "the retargeted re-form moves at most one tick per soldier")
+	t = 0.0
+	while not r.re_form_targets.is_empty() and t < 60.0:
+		r.tick(Battle.TICK)
+		t += Battle.TICK
+	var square_slots := r.formation_slots(Regiment.Formation.SQUARE)
+	_check(_same_slot_multiset(r.soldier_offsets, square_slots), \
+			"the square re-form also ends on the layout")
+	# A routed regiment cannot start a re-form.
+	var r2 := Regiment.create(s, Vector2.RIGHT)
+	r2.routed = true
+	r2.change_formation(Regiment.Formation.COLUMN)
+	_check(r2.re_form_targets.is_empty(), "a routed regiment does not re-form")
+
+
+## Along/across span of a slot layout, in metres.
+func _slot_span(slots: PackedVector2Array, across: bool) -> float:
+	var lo := INF
+	var hi := -INF
+	for off in slots:
+		var v := off.y if across else off.x
+		lo = minf(lo, v)
+		hi = maxf(hi, v)
+	return hi - lo
+
+
+## True when two slot lists hold the same positions as a multiset (each slot
+## is occupied by exactly one soldier, up to floating-point slack). The
+## re-form's greedy nearest-slot assignment permutes soldier -> slot.
+func _same_slot_multiset(positions: PackedVector2Array, slots: PackedVector2Array) -> bool:
+	if positions.size() != slots.size():
+		return false
+	var taken := PackedInt32Array()
+	taken.resize(slots.size())
+	taken.fill(0)
+	for pos in positions:
+		var found := false
+		for j in slots.size():
+			if taken[j] == 0 and pos.distance_to(slots[j]) <= 0.001:
+				taken[j] = 1
+				found = true
+				break
+		if not found:
+			return false
+	return true
 
 
 ## Task 006: square cannot move. March orders are ignored and held keyboard

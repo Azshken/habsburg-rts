@@ -60,6 +60,17 @@ var formation: Formation = Formation.LINE
 var pending_formation: int = NO_FORMATION
 var formation_change_left: float = 0.0
 
+## Formation slots (task 008). soldier_offsets are regiment-local metres:
+## .x runs along facing (depth), .y across it. Idle soldiers stand exactly on
+## their formation's slots; the view turns them into world positions, so the
+## slots follow the regiment's facing while marching and turning. A formation
+## change sets re_form_targets: every soldier runs from its current offset to
+## its target at stats.re_form_speed_mps — no teleporting. Re-forming runs
+## until the last soldier arrives, even past the 4 s change window; targets
+## are empty once the regiment is settled.
+var soldier_offsets := PackedVector2Array()
+var re_form_targets := PackedVector2Array()
+
 ## Stand-ground (task 006): seconds currently idle in a stand-ground formation,
 ## and whether that idle time has reached the data/ threshold.
 var idle_s: float = 0.0
@@ -79,7 +90,72 @@ static func create(p_stats: UnitStats, p_facing: Vector2) -> Regiment:
 	r.command_figures = p_stats.starting_command_figures
 	r.morale = r.morale_max()
 	r.facing = p_facing
+	r.soldier_offsets = r.formation_slots(Regiment.Formation.LINE)
 	return r
+
+
+## Slot layout for a formation: one offset (x along facing, y across) per
+## soldier, regiment-centred, in metres. Line is wide and shallow, column
+## narrow and deep, square a hollow block. Casualties simply use fewer slots.
+func formation_slots(f: int) -> PackedVector2Array:
+	var n := maxi(1, soldiers)
+	var out := PackedVector2Array()
+	out.resize(n)
+	if f == Formation.SQUARE:
+		var grid := _square_grid(n)
+		var cells := _square_cells(grid.x, grid.y)
+		var chosen := _spread_cells(cells, n)
+		for i in n:
+			var c: Vector2i = chosen[i]
+			out[i] = Vector2((float(grid.y - 1) / 2.0 - float(c.y)) * stats.square_slot_spacing_m, \
+					(float(c.x) - (float(grid.x) - 1.0) / 2.0) * stats.square_slot_spacing_m)
+		return out
+	var files := maxi(1, stats.line_files if f == Formation.LINE else stats.column_files)
+	var ranks := int(ceil(float(n) / float(files)))
+	for i in n:
+		var rank := i / files
+		var file := i % files
+		out[i] = Vector2((float(ranks - 1) / 2.0 - float(rank)) * stats.slot_depth_m, \
+				(float(file) - (float(files) - 1.0) / 2.0) * stats.slot_width_m)
+	return out
+
+
+## Grid size of the hollow square that holds n men: a square ring (files ==
+## ranks, so the block is as wide as it is deep) just big enough, packed at
+## stats.square_slot_spacing_m. A ring that holds more cells than men leaves
+## the surplus as evenly spread gaps (_spread_cells), never an open side.
+func _square_grid(n: int) -> Vector2i:
+	var side := maxi(2, int(ceil(float(n + 4) / 4.0)))
+	return Vector2i(side, side)
+
+
+## Picks n of the P perimeter cells spread as evenly as possible, so a ring
+## holding more cells than men shows small gaps around the block instead of
+## one open side.
+static func _spread_cells(cells: Array[Vector2i], n: int) -> Array[Vector2i]:
+	var chosen: Array[Vector2i] = []
+	var per := cells.size()
+	var placed := 0
+	for c in per:
+		if int(floor(float(c + 1) * n / per)) > placed:
+			chosen.append(cells[c])
+			placed += 1
+	return chosen
+
+
+## Perimeter cells of a files x ranks grid, walked front rank, right file,
+## back rank, left file — the hollow block's ring, one cell per soldier.
+static func _square_cells(files: int, ranks: int) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for f in files:
+		cells.append(Vector2i(f, 0))
+	for r in range(1, ranks - 1):
+		cells.append(Vector2i(files - 1, r))
+	for f in range(files - 1, -1, -1):
+		cells.append(Vector2i(f, ranks - 1))
+	for r in range(ranks - 2, 0, -1):
+		cells.append(Vector2i(0, r))
+	return cells
 
 
 ## Order: march to target (world meters). With hold-to-aim this issues when
@@ -178,7 +254,9 @@ func about_face() -> void:
 
 ## Order (1/2/3): change formation. The change takes formation_change_s from
 ## data/; the old shape stays active until it completes, but no formation bonus
-## applies while changing. A routed regiment cannot reorganize.
+## applies while changing. Soldiers run from their current positions to the
+## new formation's slots at the data/ re-form speed (task 008). A routed
+## regiment cannot reorganize.
 func change_formation(new_formation: int) -> void:
 	if routed:
 		return
@@ -186,7 +264,38 @@ func change_formation(new_formation: int) -> void:
 		return
 	pending_formation = new_formation
 	formation_change_left = stats.formation_change_s
+	_begin_re_form(new_formation)
 	stop()
+
+
+## Sets re-form targets for a formation change (task 008): each soldier gets
+## the nearest free slot of the new layout, so soldiers run to sensible places
+## instead of crossing the whole regiment.
+func _begin_re_form(new_formation: int) -> void:
+	if soldiers <= 0:
+		re_form_targets = PackedVector2Array()
+		return
+	var slots := formation_slots(new_formation)
+	var n := soldiers
+	soldier_offsets.resize(n)
+	var targets := PackedVector2Array()
+	targets.resize(n)
+	var taken := PackedInt32Array()
+	taken.resize(n)
+	taken.fill(0)
+	for i in n:
+		var best := -1
+		var best_d := 1e18
+		for j in n:
+			if taken[j]:
+				continue
+			var d := soldier_offsets[i].distance_squared_to(slots[j])
+			if d < best_d:
+				best_d = d
+				best = j
+		taken[best] = 1
+		targets[i] = slots[best]
+	re_form_targets = targets
 
 
 func is_changing_formation() -> bool:
@@ -247,10 +356,24 @@ func fire_volley(target: Regiment, distance_m: float, rng: RandomNumberGenerator
 func apply_hits(hits: int, morale_mult: float = 1.0) -> void:
 	_start_combat()
 	soldiers = maxi(0, soldiers - hits)
+	_adapt_to_casualties()
 	var stand_ground_mult := 1.0 - stats.stand_ground_morale_reduction if stand_ground_active else 1.0
 	morale -= float(hits) * stats.morale_per_hit * morale_mult * stand_ground_mult
 	if morale <= stats.rout_morale:
 		_enter_panic()
+
+
+## Casualties re-form the survivors (task 008 follow-up): the layout adapts
+## to the regiment's current soldier count, so idle soldiers always stand on
+## formation_slots(soldiers) and a formation order can never mismatch the
+## full-strength slots of a depleted regiment. A pending change keeps its
+## target formation, now adapted to the surviving count.
+func _adapt_to_casualties() -> void:
+	soldier_offsets.resize(soldiers)
+	if soldiers <= 0:
+		re_form_targets = PackedVector2Array()
+		return
+	_begin_re_form(pending_formation if is_changing_formation() else formation)
 
 
 ## Rout (task 007): the regiment panics. No control, no firing; Battle flees it
@@ -311,6 +434,7 @@ func tick(dt: float) -> void:
 	_tick_combat(dt)
 	_tick_stand_ground(dt)
 	_tick_formation(dt)
+	_tick_re_form(dt)
 	_tick_regen(dt)
 	_tick_movement(dt)
 
@@ -331,6 +455,26 @@ func _tick_formation(dt: float) -> void:
 		formation_change_left = 0.0
 		formation = pending_formation
 		pending_formation = NO_FORMATION
+
+
+## Soldiers run toward their re-form targets at the data/ speed, arriving
+## progressively; the re-form ends when the last soldier is in its slot
+## (task 008). No snapping: a soldier never moves further than one tick.
+func _tick_re_form(dt: float) -> void:
+	if re_form_targets.is_empty():
+		return
+	var step := stats.re_form_speed_mps * dt
+	var all_arrived := true
+	for i in range(mini(soldiers, mini(soldier_offsets.size(), re_form_targets.size()))):
+		var to := re_form_targets[i] - soldier_offsets[i]
+		var dist := to.length()
+		if dist <= step:
+			soldier_offsets[i] = re_form_targets[i]
+		else:
+			soldier_offsets[i] += to / dist * step
+			all_arrived = false
+	if all_arrived:
+		re_form_targets = PackedVector2Array()
 
 
 ## Stand-ground (task 006): idle time in line or square. Moving, turning or

@@ -30,6 +30,7 @@ Take villages → raise regiments → move them in good order → win the firefi
 
 - **[C2]** Lines can fire by ranks, one rank shooting while another reloads.
 - **[Ours]** Keys 1/2/3 select line, column or square. Changing formation takes 4 s (`formation_change_s`); a regiment caught changing gets no formation bonus. Column marches at `column_march_speed_multiplier` (1.5×) the normal march speed. Square ignores march orders and halts held movement.
+- **[Ours]** Formation changes are visible (task 008): each soldier runs from its current position to its new slot at `re_form_speed_mps` — no teleporting; the re-form runs until the last soldier arrives, even past the 4 s window. Idle soldiers stand on their slots, and slots follow the regiment's facing while marching and turning. Line is wide/shallow, column narrow/deep, square a hollow block (slot dimensions in `data/`). The square packs at `square_slot_spacing_m` into a compact block, and every layout adapts to the regiment's current soldier count — casualties re-form the survivors into the adapted layout (closing ranks).
 
 ## Shooting
 - **[C2]** Damage falls with distance, reloading is slow, and shots consume coal. Without it, troops cannot reload.

@@ -8,10 +8,9 @@ extends Node2D
 
 const PX_PER_M := 2.0
 
-# Line formation of soldier slots: FILES across, as many ranks as the regiment needs.
-const FILES := 30
+# Drawn size of one soldier in pixels; the slot layout (where each soldier
+# stands) comes from the sim — Regiment.soldier_offsets, task 008.
 const SLOT := Vector2(4.0, 10.0)
-const GAP := 2.0
 
 var battle: Battle
 
@@ -93,20 +92,24 @@ func _center_for(side: int) -> Vector2:
 ## Axis-aligned box around a regiment's drawn formation, for selection and outline.
 func _selection_rect(reg: Regiment) -> Rect2:
 	var center := _to_screen(reg.pos)
-	var step := SLOT + Vector2(GAP, GAP)
-	var ranks := int(ceil(float(reg.stats.starting_soldiers) / float(FILES)))
-	var along_half := float(ranks) * step.x / 2.0 + 8.0
-	var across_half := float(FILES - 1) / 2.0 * step.y + 8.0
-	var facing := reg.facing.normalized()
-	var across_dir := Vector2(-facing.y, facing.x)
-	var min_px := center
-	var max_px := center
-	for a in [facing * along_half, -facing * along_half]:
-		for b in [across_dir * across_half, -across_dir * across_half]:
-			var corner: Vector2 = center + a + b
-			min_px = Vector2(minf(min_px.x, corner.x), minf(min_px.y, corner.y))
-			max_px = Vector2(maxf(max_px.x, corner.x), maxf(max_px.y, corner.y))
+	if reg.soldiers <= 0:
+		return Rect2(center, Vector2.ZERO)
+	var min_px := Vector2(INF, INF)
+	var max_px := Vector2(-INF, -INF)
+	for i in reg.soldiers:
+		var p := _soldier_px(reg, i)
+		var pad := SLOT / 2.0 + Vector2(8.0, 8.0)
+		min_px = Vector2(minf(min_px.x, p.x - pad.x), minf(min_px.y, p.y - pad.y))
+		max_px = Vector2(maxf(max_px.x, p.x + pad.x), maxf(max_px.y, p.y + pad.y))
 	return Rect2(min_px, max_px - min_px)
+
+
+## World position of soldier i on screen: the sim's regiment-local offset
+## (x along facing, y across) turned by the regiment's facing (task 008).
+func _soldier_px(reg: Regiment, i: int) -> Vector2:
+	var off: Vector2 = reg.soldier_offsets[i]
+	var across_dir := Vector2(-reg.facing.y, reg.facing.x)
+	return _to_screen(reg.pos) + (reg.facing * off.x + across_dir * off.y) * PX_PER_M
 
 
 func _draw_selection(reg: Regiment) -> void:
@@ -123,37 +126,39 @@ func _draw_move_target(px: Vector2) -> void:
 ## Formation-sized rectangle outline centered at px, rotated to angle: used
 ## for the hold-to-aim destination and the aimed turn-step marker.
 func _draw_footprint(center_px: Vector2, angle: float, color: Color) -> void:
-	var step := SLOT + Vector2(GAP, GAP)
-	var ranks := int(ceil(float(battle.player.soldiers) / float(FILES)))
-	var along := float(ranks) * step.x + 8.0
-	var across := float(FILES - 1) * step.y + 8.0
+	var half := _offset_half_extents(battle.player)
 	draw_set_transform(center_px, angle, Vector2.ONE)
-	draw_rect(Rect2(-along / 2.0, -across / 2.0, along, across), color, false, 2.0)
+	draw_rect(Rect2(-half.x, -half.y, half.x * 2.0, half.y * 2.0), color, false, 2.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Half-extents (px) of the regiment's current soldier positions around its
+## centre, for the footprint outline and the label placement.
+func _offset_half_extents(reg: Regiment) -> Vector2:
+	var max_along := 0.0
+	var max_across := 0.0
+	for i in reg.soldiers:
+		var off: Vector2 = reg.soldier_offsets[i]
+		max_along = maxf(max_along, absf(off.x))
+		max_across = maxf(max_across, absf(off.y))
+	return Vector2(max_along, max_across) * PX_PER_M + SLOT / 2.0 + Vector2(4.0, 4.0)
 
 
 func _draw_regiment(reg: Regiment, color: Color) -> void:
 	var center := _to_screen(reg.pos)
 	var body_color := color.darkened(0.6) if reg.routed else color
-	var step := SLOT + Vector2(GAP, GAP)
-	var ranks := int(ceil(float(reg.stats.starting_soldiers) / float(FILES)))
-	var across_dir := Vector2(-reg.facing.y, reg.facing.x)
-	# rank 0 is the front rank along facing; files run perpendicular to it.
+	# Soldiers stand where the sim says: formation slots (task 008), so a
+	# formation change is visible as they run into their new positions.
 	for i in reg.soldiers:
-		var rank := i / FILES
-		var file := i % FILES
-		var along := ((ranks - 1) / 2.0 - float(rank)) * step.x
-		var across := (float(file) - (FILES - 1) / 2.0) * step.y
-		var slot_center := center + reg.facing * along + across_dir * across
-		draw_rect(Rect2(slot_center - SLOT / 2.0, SLOT), body_color)
-	_draw_label(reg, center, ranks)
+		draw_rect(Rect2(_soldier_px(reg, i) - SLOT / 2.0, SLOT), body_color)
+	_draw_label(reg, center)
 
 
-func _draw_label(reg: Regiment, center: Vector2, ranks: int) -> void:
+func _draw_label(reg: Regiment, center: Vector2) -> void:
 	var font := ThemeDB.fallback_font
 	var bar_w := 200.0
-	var half_height := float(FILES - 1) / 2.0 * (SLOT.y + GAP)
-	var bar_pos := Vector2(center.x - bar_w / 2.0, center.y - half_height - 26.0)
+	var bar_pos := Vector2(center.x - bar_w / 2.0, \
+			center.y - _offset_half_extents(reg).y - 26.0)
 	draw_string(font, bar_pos + Vector2(0, -6),
 			"%d/%d men   morale %d" % [reg.soldiers, reg.stats.starting_soldiers, maxi(0, roundi(reg.morale))],
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.92, 0.92, 0.88))

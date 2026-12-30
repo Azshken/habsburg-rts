@@ -53,6 +53,19 @@ extends Resource
 @export var stand_ground_line_idle_s: float = 60.0
 @export var stand_ground_square_idle_s: float = 5.0
 @export var stand_ground_morale_reduction: float = 0.25
+## Formation slots (task 008): slot spacing in metres — depth along facing and
+## width across it — and how many files a line and a column spread across.
+## The square is sized from these so its ring is a world square. re_form_speed_mps
+## is how fast soldiers run from their old position to the new slot during a
+## change (faster than the march, like a double-quick to your place).
+@export var slot_depth_m: float = 3.0
+@export var slot_width_m: float = 6.0
+## The square packs tighter than the line frontage: walls at this spacing read
+## as a dense hollow block instead of a spread-out ring.
+@export var square_slot_spacing_m: float = 2.0
+@export var line_files: int = 30
+@export var column_files: int = 6
+@export var re_form_speed_mps: float = 6.0
 ## Keyboard controls (task 004, revised after playtest 1): the small turn step
 ## Shift+Q/E aims (180°/8). Plain Q/E is always a smooth hold — no tap timing.
 @export var aim_turn_step_deg: float = 22.5
