@@ -127,7 +127,7 @@ func drain_events() -> Array[VolleyEvent]:
 func _tick(dt: float) -> void:
 	player.tick(dt)
 	enemy.tick(dt)
-	_tick_rally(dt)
+	_tick_panic(dt)
 	# Red fires automatically whenever it is ready.
 	var hits := enemy.fire_volley(player, distance_m, rng)
 	if hits > 0:
@@ -135,9 +135,10 @@ func _tick(dt: float) -> void:
 	_check_end()
 
 
-## End condition (task 005): a rout alone no longer ends the battle — a routed
-## regiment can rally back. The battle ends when a regiment is destroyed, or
-## when both regiments are routed at once (neither can fight: a draw).
+## End condition (task 005, unchanged by task 007): a rout alone no longer
+## ends the battle — a panicked regiment breaks away and returns to control.
+## The battle ends when a regiment is destroyed, or when both regiments are
+## routed at once (neither can fight: a draw).
 func _check_end() -> void:
 	if player.is_destroyed() and enemy.is_destroyed():
 		over = true
@@ -153,23 +154,26 @@ func _check_end() -> void:
 		winner = Allegiance.NONE
 
 
-## Rally (task 005): a routed regiment that stays out of the enemy's range for
-## rally_delay_s returns with rally_morale. Coming back into range resets the
-## timer; a rallied regiment can be controlled and fires again.
-func _tick_rally(dt: float) -> void:
-	_tick_rally_one(player, enemy, dt)
-	_tick_rally_one(enemy, player, dt)
+## Panic (task 007): a routed regiment flees away from the enemy at
+## panic_speed_mps — no control, no firing, no regen. Panic ends, and control
+## returns with panic_recover_morale, when the regiment is out of the enemy's
+## shooting range or its panic_s timer runs out, whichever comes first.
+func _tick_panic(dt: float) -> void:
+	_tick_panic_one(player, enemy, dt)
+	_tick_panic_one(enemy, player, dt)
 
 
-func _tick_rally_one(r: Regiment, threat: Regiment, dt: float) -> void:
+func _tick_panic_one(r: Regiment, threat: Regiment, dt: float) -> void:
 	if not r.routed:
-		r.out_of_range_s = 0.0
 		return
-	if r.pos.distance_to(threat.pos) > threat.stats.max_range_m:
-		r.out_of_range_s += dt
-		if r.out_of_range_s >= r.stats.rally_delay_s:
-			r.routed = false
-			r.morale = r.stats.rally_morale
-			r.out_of_range_s = 0.0
-	else:
-		r.out_of_range_s = 0.0
+	var out_of_range := r.pos.distance_to(threat.pos) > threat.stats.max_range_m
+	if out_of_range or r.panic_left_s <= Regiment.TIME_EPSILON_S:
+		r.stop()
+		r.routed = false
+		r.morale = r.stats.panic_recover_morale
+		return
+	var away := r.pos - threat.pos
+	if away.length() < 0.001:
+		away = -r.facing
+	r.facing = away.normalized()
+	r.pos += away.normalized() * r.stats.panic_speed_mps * dt

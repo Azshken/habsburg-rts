@@ -12,7 +12,9 @@ func _initialize() -> void:
 	_test_morale_and_rout()
 	_test_drain_front_flank_rear()
 	_test_regen_caps_at_max()
-	_test_rally()
+	_test_combat_state()
+	_test_fire_hit_morale()
+	_test_panic()
 	_test_end_conditions()
 	_test_reload_gate()
 	_test_range_gate()
@@ -78,8 +80,14 @@ func _test_morale_max_formula() -> void:
 	_check(is_equal_approx(s.morale_per_hit, 1.25), "drain is 1.25 per hit (data/)")
 	_check(is_equal_approx(s.flank_rear_morale_mult, 1.5), "flank/rear multiplier is 1.5 (data/)")
 	_check(is_equal_approx(s.rout_morale, 30.0), "rout at 30 (data/)")
-	_check(is_equal_approx(s.rally_delay_s, 20.0), "rally needs 20 s out of range (data/)")
-	_check(is_equal_approx(s.rally_morale, 40.0), "rally returns at 40 (data/)")
+	# Task 007 data: panic, combat, fire-hit morale, backward speed, regen.
+	_check(is_equal_approx(s.panic_speed_mps, 10.0), "panic flees at 10 m/s (data/)")
+	_check(is_equal_approx(s.panic_s, 20.0), "panic lasts at most 20 s (data/)")
+	_check(is_equal_approx(s.panic_recover_morale, 40.0), "panic ends with morale 40 (data/)")
+	_check(is_equal_approx(s.combat_end_s, 60.0), "combat ends 60 s after the last engagement (data/)")
+	_check(is_equal_approx(s.fire_hit_morale, 0.5), "a hit landed wins 0.5 morale (data/)")
+	_check(is_equal_approx(s.backward_speed_mps, 1.0), "backward steps are 1.0 m/s (data/)")
+	_check(is_equal_approx(s.morale_regen_per_s, 0.25), "passive regen is 0.25/s (data/)")
 	var r := Regiment.create(s, Vector2.RIGHT)
 	_check(r.command_figures == 3, "the three command figures start alive")
 	_check(is_equal_approx(r.morale_max(), 65.0 + 30.0), "max = base + command figure bonuses")
@@ -103,6 +111,8 @@ func _test_morale_and_rout() -> void:
 	r.apply_hits(1)
 	_check(r.morale <= 30.0, "morale fell to the rout threshold")
 	_check(r.routed, "regiment routs at morale <= 30")
+	_check(is_equal_approx(r.panic_left_s, s.panic_s), "rout starts the 20 s panic timer")
+	_check(r.in_combat(), "being fired at opens the combat window")
 
 
 ## Task 005: attack drain — 1.25 per hit, x1.5 from flank or rear, judged by
@@ -147,7 +157,7 @@ func _test_regen_caps_at_max() -> void:
 	_check(is_equal_approx(r.morale, 50.0 + s.morale_regen_per_s * 10.0), \
 			"regen adds the data/ rate per second")
 	var capped := true
-	for i in 2000:  # long enough to reach the max and keep trying past it
+	for i in 4000:  # 200 s: enough to climb from 52.5 to the max at 0.25/s
 		r.tick(Battle.TICK)
 		if r.morale > r.morale_max():
 			capped = false
@@ -167,41 +177,127 @@ func _test_regen_caps_at_max() -> void:
 	_check(is_equal_approx(r2.morale, 20.0), "a routed regiment does not regen")
 
 
-## Task 005: rout does not end the battle; out of enemy range for 20 s the
-## regiment rallies back at 40 and can be controlled again.
-func _test_rally() -> void:
+## Task 007: rout triggers panic — the regiment flees away from the enemy at
+## panic_speed_mps, no control, no firing, no regen. Panic ends when it is out
+## of the enemy's shooting range or panic_s has elapsed, whichever comes
+## first: then it halts, control returns and morale is panic_recover_morale.
+func _test_panic() -> void:
 	var s := _stats()
 	var b := Battle.make(160.0)
 	b.player.apply_hits(60)
-	_check(b.player.routed, "sustained fire routes the regiment")
+	_check(b.player.routed, "sustained fire routes the regiment into panic")
 	_check(not b.over, "a rout alone does not end the battle")
-	# Move red far away, out of range: the rally timer runs.
-	b.enemy.pos = Vector2(800.0, 0.0)
-	var t := 0.0
+	# Panic blocks control and firing.
+	var start_pos := b.player.pos
+	b.order_player_move(Vector2(-700.0, 0.0))
+	_check(not b.player.marching, "a panicked regiment ignores march orders")
+	b.player_key_move(1.0, 0.0)
+	_check(b.player.key_move == Vector2.ZERO, "a panicked regiment ignores key movement")
+	_check(not b.player.can_fire(b.distance_m), "a panicked regiment cannot fire")
+	b.player_volley()
+	_check(b.pending_events.is_empty(), "a panicked regiment's volley does nothing")
+	# It flees away from the enemy at the data/ panic speed.
+	b.step(Battle.TICK)
+	var fled := start_pos.distance_to(b.player.pos)
+	_check(is_equal_approx(fled, s.panic_speed_mps * Battle.TICK), \
+			"panic flees at 10 m/s (%.3f m in one tick)" % fled)
+	_check(b.player.pos.x < start_pos.x, "the regiment flees away from the enemy")
+	# Out of the enemy's shooting range the panic ends: halt, morale 40,
+	# control returns. (40 m to cover at 10 m/s ≈ 4 s, well inside panic_s.)
+	var t := Battle.TICK
 	while b.player.routed and t < 30.0:
 		b.step(Battle.TICK)
 		t += Battle.TICK
-	_check(not b.player.routed, "out of enemy range for 20 s the regiment rallies")
-	_check(is_equal_approx(b.player.morale, s.rally_morale), "a rallied regiment returns with 40")
-	_check(t >= s.rally_delay_s - Battle.TICK and t <= s.rally_delay_s + Battle.TICK, \
-			"the rally takes 20 s (%.2f s)" % t)
-	# A rallied regiment can be controlled again.
+	var reach_s := (s.max_range_m - 160.0) / s.panic_speed_mps
+	_check(not b.player.routed, "out of the enemy's range the panic ends")
+	_check(t >= reach_s - 2.0 * Battle.TICK and t <= reach_s + 2.0 * Battle.TICK, \
+			"panic ran until out of range (%.2f s)" % t)
+	var halted_pos := b.player.pos
+	b.step(Battle.TICK)
+	_check(b.player.pos == halted_pos, "after panic the regiment halts")
+	_check(is_equal_approx(b.player.morale, s.panic_recover_morale), "panic ends with morale 40")
 	b.order_player_move(Vector2(-700.0, 0.0))
-	_check(b.player.marching, "after rallying the regiment takes orders again")
+	_check(b.player.marching, "after panic the regiment takes orders again")
 	b.player.stop()
-	# Coming back into enemy range resets the rally timer.
-	b.player.apply_hits(20)
-	_check(b.player.routed, "routed again")
-	b.enemy.pos = Vector2(110.0, 0.0)  # 190 m away: inside the 200 m range
-	for i in 40:  # 2 s: red stays in range, so the timer never accumulates
-		b.step(Battle.TICK)
-	_check(b.player.routed and b.player.out_of_range_s == 0.0, \
-			"enemy range resets the rally timer")
-	_check(not b.over, "one routed regiment still does not end the battle")
+	# The 20 s timer ends panic even while the enemy stays inside shooting
+	# range: keep red 160 m off, mid-reload, so only the timer can end it.
+	var b2 := Battle.make(160.0)
+	b2.player.apply_hits(60)
+	t = 0.0
+	while b2.player.routed and t < 30.0:
+		b2.enemy.pos = b2.player.pos + Vector2(160.0, 0.0)
+		b2.enemy.reload_left = 999.0
+		b2.step(Battle.TICK)
+		t += Battle.TICK
+	_check(not b2.player.routed, "the enemy in range does not hold panic open past 20 s")
+	_check(t >= s.panic_s - 2.0 * Battle.TICK and t <= s.panic_s + 2.0 * Battle.TICK, \
+			"panic ends after at most 20 s (%.2f s)" % t)
+	_check(is_equal_approx(b2.player.morale, s.panic_recover_morale), "the timeout returns morale 40")
+	_check(not b2.over, "one routed regiment still does not end the battle")
+	# No regen while panicked.
+	var r := Regiment.create(s, Vector2.RIGHT)
+	r.routed = true
+	r.morale = 20.0
+	r.tick(5.0)
+	_check(is_equal_approx(r.morale, 20.0), "no regen while panicked")
+
+
+## Task 007: combat starts when a regiment fires or is fired at and ends 60 s
+## after the last such event; passive morale regen runs only outside combat.
+func _test_combat_state() -> void:
+	var s := _stats()
+	var r := Regiment.create(s, Vector2.RIGHT)
+	r.pos = Vector2(-100.0, 0.0)
+	var e := Regiment.create(s, Vector2.LEFT)
+	e.pos = Vector2.ZERO
+	_check(not r.in_combat(), "a fresh regiment is not in combat")
+	r.fire_volley(e, 100.0, RandomNumberGenerator.new())
+	_check(r.in_combat(), "firing starts combat")
+	r.morale = 50.0
+	for i in 200:  # 10 s of ticks inside the combat window
+		r.tick(Battle.TICK)
+	_check(is_equal_approx(r.morale, 50.0), "no passive regen in combat")
+	# The window is 60 s after the LAST event: a fresh hit reopens it.
+	for i in 1000:  # 50 s: 60 s total have passed, combat is over
+		r.tick(Battle.TICK)
+	r.apply_hits(1)
+	_check(r.in_combat(), "being fired at reopens the combat window")
+	for i in 1199:  # 59.95 s after the last event
+		r.tick(Battle.TICK)
+	_check(r.in_combat(), "still in combat just short of 60 s")
+	r.tick(Battle.TICK)
+	_check(not r.in_combat(), "combat ends 60 s after the last event")
+	# Passive regen resumes outside combat at the data/ rate.
+	r.morale = 50.0
+	for i in 200:  # 10 s
+		r.tick(Battle.TICK)
+	_check(is_equal_approx(r.morale, 50.0 + s.morale_regen_per_s * 10.0), \
+			"outside combat regen is the data/ rate (0.25/s)")
+
+
+## Task 007: landing hits while firing wins morale back — fire_hit_morale per
+## hit, capped at the current maximum.
+func _test_fire_hit_morale() -> void:
+	var s := _stats()
+	var a := Regiment.create(s, Vector2.RIGHT)
+	a.pos = Vector2(-100.0, 0.0)
+	var t := Regiment.create(s, Vector2.LEFT)
+	t.pos = Vector2.ZERO
+	a.morale = 50.0
+	var hits := a.fire_volley(t, 100.0, RandomNumberGenerator.new())
+	_check(hits > 0, "the volley lands")
+	_check(is_equal_approx(a.morale, 50.0 + float(hits) * s.fire_hit_morale), \
+			"each hit landed wins 0.5 morale")
+	# Capped at the current maximum.
+	a.reload_left = 0.0
+	a.morale = a.morale_max() - 0.2
+	a.fire_volley(t, 100.0, RandomNumberGenerator.new())
+	_check(is_equal_approx(a.morale, a.morale_max()), \
+			"fire-hit morale caps exactly at the maximum")
 
 
 ## Task 005 end condition: destruction ends the battle; a mutual break (both
-## routed at once) ends it as a draw.
+## routed at once) ends it as a draw. Task 007 keeps the end conditions.
 func _test_end_conditions() -> void:
 	var b := Battle.make()
 	b.enemy.soldiers = 0
@@ -209,8 +305,9 @@ func _test_end_conditions() -> void:
 	_check(b.over, "destroying a regiment ends the battle")
 	_check(b.winner == Battle.Allegiance.PLAYER, "the side that destroyed the enemy wins")
 	var b2 := Battle.make()
-	b2.player.routed = true
-	b2.enemy.routed = true
+	b2.player.apply_hits(60)
+	b2.enemy.apply_hits(60)
+	_check(b2.player.routed and b2.enemy.routed, "both regiments rout into panic")
 	b2.step(Battle.TICK)
 	_check(b2.over, "both regiments routed ends the battle")
 	_check(b2.winner == Battle.Allegiance.NONE, "a mutual break is a draw")
@@ -234,45 +331,68 @@ func _test_range_gate() -> void:
 	_check(b.player.reload_left == 0.0, "no reload started when out of range")
 
 
+## Task 007 changes the hold-fire outcome: sustained fire still breaks blue,
+## but a rout now lets the regiment flee out of range and recover at 40
+## instead of standing broken under fire. Red does not pursue (enemy AI is
+## out of scope), so the battle stalemates rather than ending in a red win.
 func _test_hold_fire_loses() -> void:
+	var s := _stats()
 	var b := Battle.make()
 	var t := 0.0
-	while not b.over and t < 400.0:
+	var routed := false
+	while not b.over and t < 200.0:
 		b.step(Battle.TICK)
 		t += Battle.TICK
-	_check(b.over, "battle ends without player fire")
-	_check(b.winner == Battle.Allegiance.ENEMY, "holding fire loses")
-	_check(b.player.routed or b.player.is_destroyed(), "blue broken after sustained fire")
+		if not routed and b.player.routed:
+			routed = true
+			_check(t < 120.0, "sustained fire routes blue within 2 min (%.1f s)" % t)
+	_check(routed, "holding fire breaks the regiment")
+	_check(not b.over, "the battle stalemates: red cannot pursue the broken regiment")
+	_check(not b.player.routed and b.player.morale >= s.panic_recover_morale, \
+			"blue broke contact and recovered instead of being destroyed")
 
 
+## Firing back still wins the firefight — red breaks first — but under task 007
+## a routed red flees out of range and recovers at 40, and red AI never
+## presses the advantage, so the battle stalemates instead of concluding.
 func _test_fire_back_wins() -> void:
 	var b := Battle.make()
 	var t := 0.0
+	var red_routed := false
 	while not b.over and t < 400.0:
 		if b.player.can_fire(b.distance_m):
 			b.player_volley()
 		b.step(Battle.TICK)
 		t += Battle.TICK
-	_check(b.over, "battle ends when blue fires back")
-	_check(b.winner == Battle.Allegiance.PLAYER, "firing back within red's first 5 s wins")
+		if not red_routed and b.enemy.routed:
+			red_routed = true
+			_check(t < 200.0, "red breaks within 200 s (%.1f s)" % t)
+	_check(red_routed, "firing back wins the firefight: red routes")
+	_check(not b.player.is_destroyed(), "blue survives firing back")
+	_check(not b.over, "the battle stalemates: red escapes contact instead of being destroyed")
 
 
 func _test_key_step_and_sidestep() -> void:
 	var s := _stats()
 	var step := s.march_speed_mps * Battle.TICK
+	var back := s.backward_speed_mps * Battle.TICK
+	_check(s.backward_speed_mps < s.march_speed_mps, "backward is slower than forward (data/)")
 	var r := Regiment.create(s, Vector2.RIGHT)
 	r.set_key_move(1.0, 0.0)  # W: step forward along facing
 	r.tick(Battle.TICK)
 	_check(r.pos.distance_to(Vector2(step, 0.0)) < 0.001, "W steps forward along facing")
-	r.set_key_move(-1.0, 0.0)  # S: step back
-	r.tick(Battle.TICK)
-	_check(r.pos.distance_to(Vector2.ZERO) < 0.001, "S steps back to the start")
 	r.set_key_move(0.0, 1.0)  # D: sidestep right = perpendicular to facing
 	r.tick(Battle.TICK)
-	_check(r.pos.distance_to(Vector2(0.0, step)) < 0.001, "D sidesteps right of facing")
+	_check(r.pos.distance_to(Vector2(step, step)) < 0.001, "D sidesteps right of facing")
 	r.set_key_move(0.0, -1.0)  # A: sidestep left
 	r.tick(Battle.TICK)
-	_check(r.pos.distance_to(Vector2.ZERO) < 0.001, "A sidesteps back left")
+	_check(r.pos.distance_to(Vector2(step, 0.0)) < 0.001, "A sidesteps back left")
+	# S: backward steps move at the slower data/ backward speed (task 007)
+	var rb := Regiment.create(s, Vector2.RIGHT)
+	rb.set_key_move(-1.0, 0.0)
+	rb.tick(Battle.TICK)
+	_check(rb.pos.distance_to(Vector2(-back, 0.0)) < 0.001, \
+			"S steps back at the backward speed (%.1f m/s)" % s.backward_speed_mps)
 	# relative to facing: facing UP, W steps up (negative y)
 	var r2 := Regiment.create(s, Vector2.UP)
 	r2.set_key_move(1.0, 0.0)

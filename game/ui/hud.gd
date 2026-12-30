@@ -50,8 +50,8 @@ func refresh(b: Battle) -> void:
 		_result.text = "BOTH REGIMENTS BROKE\nEach side routed — neither can fight. A draw.\n\nPress Backspace to restart"
 
 
-## One morale line per regiment (task 005/006): men, morale, formation and
-## whether stand-ground is active, plus the rally countdown while routed.
+## One morale line per regiment (task 005/006/007): men, morale, formation and
+## whether stand-ground is active, plus the panic countdown while routed.
 func _morale_line(regiment_name: String, r: Regiment) -> String:
 	var line := "%s · %d/%d men · morale %d / %d · %s" % [regiment_name, \
 			r.soldiers, r.stats.starting_soldiers, maxi(0, roundi(r.morale)), \
@@ -59,10 +59,7 @@ func _morale_line(regiment_name: String, r: Regiment) -> String:
 	if r.stand_ground_active:
 		line += " · STAND GROUND"
 	if r.routed:
-		if r.out_of_range_s > 0.0:
-			line += " · ROUTED — rallies in %.0f s" % (r.stats.rally_delay_s - r.out_of_range_s)
-		else:
-			line += " · ROUTED"
+		line += " · ROUTED — breaking away (%.0f s)" % r.panic_left_s
 	return line
 
 

@@ -9,8 +9,7 @@ extends Resource
 ## Morale (task 005). Maximum = morale_base + command_figure_morale per living
 ## command figure + kill_morale_bonus per kills_per_morale_bonus kills. Command
 ## figures (officer, drummer, flag bearer) start alive, counted on the regiment.
-## Morale drains on hits (flank/rear multiply it), regenerates up to the
-## maximum, routs at rout_morale; a rallied regiment returns with rally_morale.
+## Morale drains on hits (flank/rear multiply it), routs at rout_morale.
 @export var morale_base: float = 65.0
 @export var starting_command_figures: int = 3
 @export var command_figure_morale: float = 10.0
@@ -21,15 +20,29 @@ extends Resource
 ## An attack landing more than flank_rear_angle_deg off the target's facing
 ## (measured from the target toward the attacker) is flank or rear.
 @export var flank_rear_angle_deg: float = 60.0
-@export var morale_regen_per_s: float = 0.5
+## Passive regen (task 007): slower, and only outside combat.
+@export var morale_regen_per_s: float = 0.25
 @export var rout_morale: float = 30.0
-@export var rally_delay_s: float = 20.0
-@export var rally_morale: float = 40.0
+## Rout and panic (task 007). A routed regiment panics: no control, no firing;
+## it flees away from the enemy at panic_speed_mps until it is out of the
+## enemy's shooting range or panic_s has elapsed, whichever comes first. Then
+## it halts and the player regains control with panic_recover_morale.
+@export var panic_speed_mps: float = 10.0
+@export var panic_s: float = 20.0
+@export var panic_recover_morale: float = 40.0
+## Combat state (task 007): starts when the regiment fires or is fired at and
+## ends combat_end_s after the last such event. Passive morale regen only
+## happens outside combat.
+@export var combat_end_s: float = 60.0
+## Morale won back per hit landed while firing, capped at the current maximum.
+@export var fire_hit_morale: float = 0.5
 ## Movement (task 001): march speed in meters/second and turning rate in deg/s.
 ## March speed 3.0 (playtest round 1, task 005): 1.5 took minutes to contact on
 ## the 300 m field; 3 m/s — top of historical double-quick pace — closes the
 ## 160 m start to charge range (~10 m) in ~25 s closing, ~50 s marching alone.
+## Backward steps (task 007) are slower than the forward march.
 @export var march_speed_mps: float = 3.0
+@export var backward_speed_mps: float = 1.0
 @export var turn_rate_deg_per_s: float = 10.0
 ## Formations (task 006). Changing formation takes formation_change_s; while a
 ## change is pending the regiment gets no formation bonus. Column multiplies the

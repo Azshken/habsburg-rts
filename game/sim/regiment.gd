@@ -13,11 +13,19 @@ var routed: bool = false
 ## Morale bookkeeping (task 005). command_figures counts the living officer,
 ## drummer and flag bearer: they start alive (stats.starting_command_figures)
 ## and each raises the morale maximum. kills is the enemy soldiers this
-## regiment has destroyed (+1 max per 5). out_of_range_s feeds the rally
-## timer, driven by Battle (_tick_rally).
+## regiment has destroyed (+1 max per 5).
 var command_figures: int = 0
 var kills: int = 0
-var out_of_range_s: float = 0.0
+
+## Panic (task 007): seconds of panic left (stats.panic_s), counted while the
+## regiment is routed. Battle (_tick_panic) flees it away from the enemy; when
+## the timer runs out — or the enemy is out of shooting range — panic ends.
+var panic_left_s: float = 0.0
+
+## Combat state (task 007): seconds of the combat window left after the last
+## engagement (the regiment fired or was fired at). While > 0 the regiment is
+## in combat and gets no passive morale regen.
+var combat_left_s: float = 0.0
 
 ## World position in meters and the current march order. Movement is sim state
 ## (task 001); the view only draws it.
@@ -220,23 +228,54 @@ func fire_volley(target: Regiment, distance_m: float, rng: RandomNumberGenerator
 	var accuracy := 0.5 * (1.0 - distance_m / stats.max_range_m)
 	var hits := int(soldiers * accuracy * rng.randf_range(0.7, 1.3))
 	hits = mini(hits, target.soldiers)
+	# Firing puts the regiment in combat (task 007).
+	_start_combat()
 	# Task 005: a flank or rear attack drains 1.5x more morale; the hits this
 	# regiment lands raise its own morale maximum (+1 per 5 kills).
 	var morale_mult := stats.flank_rear_morale_mult if target.is_flank_or_rear(self) else 1.0
 	target.apply_hits(hits, morale_mult)
 	kills += hits
+	# Task 007: landing hits wins morale back, capped at the current maximum.
+	morale = minf(morale_max(), morale + float(hits) * stats.fire_hit_morale)
 	reload_left = stats.reload_seconds
 	return hits
 
 
 ## Casualties and the morale drain from a volley. morale_mult is 1.5 when the
-## attack comes from flank or rear (task 005). Routs at or below rout_morale.
+## attack comes from flank or rear (task 005). Being fired at opens the
+## combat window (task 007). Routs at or below rout_morale.
 func apply_hits(hits: int, morale_mult: float = 1.0) -> void:
+	_start_combat()
 	soldiers = maxi(0, soldiers - hits)
 	var stand_ground_mult := 1.0 - stats.stand_ground_morale_reduction if stand_ground_active else 1.0
 	morale -= float(hits) * stats.morale_per_hit * morale_mult * stand_ground_mult
 	if morale <= stats.rout_morale:
-		routed = true
+		_enter_panic()
+
+
+## Rout (task 007): the regiment panics. No control, no firing; Battle flees it
+## away from the enemy until it is out of the enemy's shooting range or
+## panic_s has elapsed, then control returns with panic_recover_morale.
+func _enter_panic() -> void:
+	routed = true
+	panic_left_s = stats.panic_s
+	marching = false
+	key_move = Vector2.ZERO
+	turn_hold = 0.0
+	aiming_turn = false
+	turning_to = false
+	about_face_left = 0.0
+	_reset_stand_ground()
+
+
+## True while the combat window is open: the regiment fired or was fired at
+## within the last stats.combat_end_s seconds (task 007).
+func in_combat() -> bool:
+	return combat_left_s > TIME_EPSILON_S
+
+
+func _start_combat() -> void:
+	combat_left_s = stats.combat_end_s
 
 
 ## Dynamic morale maximum (task 005, GAME_MECHANICS.md "Morale"): base 65,
@@ -265,12 +304,21 @@ func is_destroyed() -> bool:
 
 func tick(dt: float) -> void:
 	reload_left = maxf(0.0, reload_left - dt)
+	if routed:
+		panic_left_s = maxf(0.0, panic_left_s - dt)
 	# Stand-ground is checked before the formation change finishes so the idle
 	# timer starts on the first full tick after the new shape settles.
+	_tick_combat(dt)
 	_tick_stand_ground(dt)
 	_tick_formation(dt)
 	_tick_regen(dt)
 	_tick_movement(dt)
+
+
+## Counts the combat window down (task 007); combat ends combat_end_s after
+## the last engagement.
+func _tick_combat(dt: float) -> void:
+	combat_left_s = maxf(0.0, combat_left_s - dt)
 
 
 ## Finishes a pending formation change. While it runs, `formation` stays on the
@@ -319,11 +367,11 @@ func _reset_stand_ground() -> void:
 	stand_ground_active = false
 
 
-## Morale regenerates up to the dynamic maximum, never above (task 005). A
-## routed regiment does not recover on its own: it returns with rally_morale
-## when Battle rallies it.
+## Morale regenerates up to the dynamic maximum, never above (task 005) —
+## but only outside combat (task 007: passive 0.25/s, combat blocks regen).
+## A panicked (routed) regiment does not regen either.
 func _tick_regen(dt: float) -> void:
-	if routed:
+	if routed or in_combat():
 		return
 	var mx := morale_max()
 	if morale < mx:
@@ -356,9 +404,11 @@ func _tick_movement(dt: float) -> void:
 			facing = facing.rotated(signf(angle) * max_turn).normalized()
 	if key_move != Vector2.ZERO:
 		# right of facing in a y-down 2D frame, same convention as the view
+		# backward steps (S) move at the slower data/ backward speed (task 007)
 		var right := Vector2(-facing.y, facing.x)
 		var dir := facing * key_move.y + right * key_move.x
-		pos += dir.normalized() * current_march_speed_mps() * dt
+		var speed := stats.backward_speed_mps if key_move.y < 0.0 else current_march_speed_mps()
+		pos += dir.normalized() * speed * dt
 	else:
 		_tick_march(dt)
 
