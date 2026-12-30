@@ -2,7 +2,7 @@
 Keep this file under 60 lines. Replace old detail instead of adding to it.
 
 ## Now
-Nothing in progress. Next up: 008 (formation visuals).
+Nothing in progress.
 
 ## Done
 - First prototype: a simple game runs
@@ -13,9 +13,10 @@ Nothing in progress. Next up: 008 (formation visuals).
 - Task 005: morale bar — dynamic max (base 65 +10/command figure +1/5 kills), drain 1.25/hit ×1.5 flank/rear (target-relative, >60° off facing), regen 0.5/s capped at max, rout ≤30, rally back at 40 after 20 s out of 200 m range. Rout no longer ends the battle: end is destroyed, or both routed → draw. Playtest round 1: behavior fine; march speed bumped 1.5 → 3.0 m/s (couldn't reach melee).
 - Task 006: formations (line/column/square) — 4 s change time, no bonus while changing, column 1.5× march speed, square cannot move; stand-ground (60 s idle line / 5 s idle square → 25% less morale loss). Keys 1/2/3, HUD shows formation. Playtested, works.
 - Task 007: rally removed — rout → panic, flees at 10 m/s until out of enemy range or 20 s, then halts, control returns, morale 40. Backward march 1.0 m/s. Morale regen 0.25/s only outside combat (combat ends 60 s after last shot); +0.5 per hit landed while firing. Playtested, works. Note: enemy never pursues, so scenario battles stalemate — tests updated to assert that; pursuit is a possible follow-up.
+- Task 008: visible formation changes — soldiers run into slot layouts during the 4 s change; re-form outlives the window until the last soldier arrives; compact square (2.0 m spacing); casualties close ranks into the adapted layout; fixed formation change aborting on depleted regiments. Playtested, works.
 
 ## Next
-- 008: visible formation changes (soldiers move into slots) — `docs/tasks/008-formation-visuals.md`
+- user's written ideas not yet handed over — queue as briefs when available
 - barracks entity deferred — see Decisions
 
 ## Decisions
