@@ -2,7 +2,7 @@
 Keep this file under 60 lines. Replace old detail instead of adding to it.
 
 ## Now
-Nothing in progress. Next up: 006 (formations).
+Nothing in progress. Next up: 008 (formation visuals).
 
 ## Done
 - First prototype: a simple game runs
@@ -11,13 +11,17 @@ Nothing in progress. Next up: 006 (formations).
 - Task 003: sprite updates cheaper — buffer write + Y-buckets + order every 6th frame + shader TIME anim; 5k sorted script ~14.2 → ~3.6 ms/frame, <5 ms target met (`docs/perf.md`). Playtested, overlaps look consistent.
 - Task 004: keyboard controls — WASD steps relative to facing, Q/E hold rotate at 10°/s, Shift+Q/E accumulate 22.5° aim steps (execute on Shift release), R about-face (1 s wind-up), Backspace restart, right-click hold-to-aim destination rectangle. Two playtest rounds, feels good.
 - Task 005: morale bar — dynamic max (base 65 +10/command figure +1/5 kills), drain 1.25/hit ×1.5 flank/rear (target-relative, >60° off facing), regen 0.5/s capped at max, rout ≤30, rally back at 40 after 20 s out of 200 m range. Rout no longer ends the battle: end is destroyed, or both routed → draw. Playtest round 1: behavior fine; march speed bumped 1.5 → 3.0 m/s (couldn't reach melee).
+- Task 006: formations (line/column/square) — 4 s change time, no bonus while changing, column 1.5× march speed, square cannot move; stand-ground (60 s idle line / 5 s idle square → 25% less morale loss). Keys 1/2/3, HUD shows formation. Playtested, works.
+- Task 007: rally removed — rout → panic, flees at 10 m/s until out of enemy range or 20 s, then halts, control returns, morale 40. Backward march 1.0 m/s. Morale regen 0.25/s only outside combat (combat ends 60 s after last shot); +0.5 per hit landed while firing. Playtested, works. Note: enemy never pursues, so scenario battles stalemate — tests updated to assert that; pursuit is a possible follow-up.
 
 ## Next
-- 006: formations (column, square) and stand-ground — `docs/tasks/006-formations.md`
+- 008: visible formation changes (soldiers move into slots) — `docs/tasks/008-formation-visuals.md`
+- barracks entity deferred — see Decisions
 
 ## Decisions
 - Godot 4, typed GDScript, 2D sprites
 - Morale, controls and stand-ground decisions recorded in `GAME_MECHANICS.md` (2026-12-29)
+- 2026-12-30: rally removed — a rout must feel like real lost progress. Routed regiment panics and flees at 10 m/s until out of the enemy's shooting range or 20 s, then halts and returns to player control with morale 40. Barracks / return-to-barracks deferred: no barracks entity in the prototype yet.
 
 ## Known problems
 - No camera: regiments can march off-screen (fine for 300 m prototype)
