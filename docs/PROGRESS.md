@@ -2,7 +2,7 @@
 Keep this file under 60 lines. Replace old detail instead of adding to it.
 
 ## Now
-Nothing in progress.
+- 009 villages — subagent running. Then 010 powder & supplies, 011 recruits, one subagent at a time, no playtest pauses: the user playtests the 009–011 batch afterwards and we fix from notes (workflow change 2026-12-30).
 
 ## Done
 - First prototype: a simple game runs
