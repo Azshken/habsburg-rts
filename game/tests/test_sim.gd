@@ -33,6 +33,17 @@ func _initialize() -> void:
 	_test_casualty_adaptation()
 	_test_square_cannot_move()
 	_test_stand_ground()
+	_test_village_data()
+	_test_village_setup()
+	_test_capture_needs_cleared_militia()
+	_test_capture_hold_then_owner_change()
+	_test_capture_timer_pauses_and_resumes()
+	_test_capture_other_side_resets()
+	_test_capture_militia_recovery_resets()
+	_test_capture_contested_both_sides()
+	_test_capture_recapture_and_own_hold()
+	_test_militia_fires_at_nearest_regiment()
+	_test_militia_panic_flees_and_recovers()
 	if _failures == 0:
 		print("PASS: %d checks, 0 failures" % _checks)
 		quit(0)
@@ -839,3 +850,227 @@ func _test_stand_ground() -> void:
 	for i in 1200:
 		column.tick(Battle.TICK)
 	_check(not column.stand_ground_active, "column does not gain stand-ground")
+
+
+## Task 009 data: the militia garrison and the capture values live in data/.
+func _test_village_data() -> void:
+	var s := _stats()
+	var m := _militia_stats()
+	var rules := _capture_rules()
+	_check(m.starting_soldiers == 30, "the militia garrison is about 30 men (data/)")
+	_check(m.starting_soldiers < s.starting_soldiers, "militia has fewer soldiers than line")
+	_check(m.morale_base < s.morale_base, "militia morale is weaker than line's")
+	_check(m.starting_command_figures == 0, "militia has no command figures")
+	_check(m.max_range_m < s.max_range_m, "militia range is shorter than line's")
+	_check(is_equal_approx(rules.capture_radius_m, 20.0), "capture radius is ~20 m (data/)")
+	_check(is_equal_approx(rules.capture_hold_s, 10.0), "capture hold is 10 s (data/)")
+
+
+func _militia_stats() -> UnitStats:
+	return preload("res://game/data/militia.tres") as UnitStats
+
+
+func _capture_rules() -> CaptureRules:
+	return preload("res://game/data/capture_rules.tres") as CaptureRules
+
+
+## A battle with the armies 800 m apart (neither shoots the other) and one
+## village at the given position. The caller places the regiments.
+func _village_battle(village_pos := Vector2.ZERO) -> Battle:
+	var b := Battle.make(800.0)
+	b.add_village(Village.make(village_pos, _militia_stats(), \
+			_capture_rules().capture_radius_m, _capture_rules().capture_hold_s))
+	return b
+
+
+## Task 009: a village starts neutral with a live militia garrison; Battle
+## keeps a village list and steps every village.
+func _test_village_setup() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	_check(v.owner == Village.Owner.NEUTRAL, "villages start neutral")
+	_check(v.militia.soldiers == 30, "the garrison is a 30-man militia regiment")
+	_check(not v.militia_cleared(), "a live militia is not cleared")
+	_check(v.holding_side == Village.NO_SIDE and v.hold_left_s == 0.0, \
+			"no capture is running at the start")
+
+
+## Task 009: holding the centre captures nothing while the militia lives.
+func _test_capture_needs_cleared_militia() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	b.player.pos = v.pos  # stand on the centre with the militia still alive
+	for i in 300:  # 15 s: more than the 10 s hold
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.NEUTRAL, \
+			"holding the centre does not capture while the militia lives")
+	_check(v.holding_side == Village.NO_SIDE, \
+			"no capture hold starts against a live garrison")
+
+
+## Task 009: a routed militia is cleared; one side holding the centre for the
+## data/ 10 s changes the owner.
+func _test_capture_hold_then_owner_change() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.militia.apply_hits(25)  # routs the garrison without destroying it
+	_check(v.militia.routed and not v.militia.is_destroyed(), \
+			"the garrison is routed — cleared")
+	b.player.pos = v.pos
+	for i in 199:
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.NEUTRAL, "not captured before 10 s of holding")
+	b.step(Battle.TICK)  # tick 200: the full 10 s have counted
+	_check(v.owner == Village.Owner.PLAYER, "the side holding 10 s captures the village")
+	_check(v.holding_side == Village.NO_SIDE and v.hold_left_s == 0.0, \
+			"the hold resets after the capture")
+
+
+## Task 009: the timer pauses while the holder leaves the radius and resumes
+## when it returns; the holding side is kept while paused.
+func _test_capture_timer_pauses_and_resumes() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.militia.apply_hits(25)
+	b.player.pos = v.pos
+	for i in 100:  # 5 s of holding
+		b.step(Battle.TICK)
+	_check(v.holding_side == Village.Owner.PLAYER and v.owner == Village.Owner.NEUTRAL, \
+			"the player is holding the cleared village")
+	_check(is_equal_approx(v.hold_left_s, 5.0), "5 s of the 10 s hold have counted")
+	b.player.pos = v.pos + Vector2(60.0, 0.0)  # holder leaves the radius
+	for i in 20:
+		b.step(Battle.TICK)
+	_check(is_equal_approx(v.hold_left_s, 5.0), \
+			"the timer pauses while the holder is outside the radius")
+	_check(v.holding_side == Village.Owner.PLAYER, "the hold is kept while paused")
+	b.player.pos = v.pos  # holder returns
+	for i in 100:  # another 5 s
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.PLAYER, "the hold resumes and completes")
+
+
+## Task 009: a different side entering resets the timer to a full hold for
+## that side, and can capture.
+func _test_capture_other_side_resets() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.militia.apply_hits(25)
+	b.player.pos = v.pos
+	for i in 100:  # 5 s of player holding
+		b.step(Battle.TICK)
+	_check(v.holding_side == Village.Owner.PLAYER, "the player holds for 5 s")
+	b.player.pos = Vector2(-400.0, 0.0)  # player leaves
+	b.enemy.pos = v.pos  # enemy takes the centre
+	b.step(Battle.TICK)
+	_check(v.holding_side == Village.Owner.ENEMY, "the enemy takes over the hold")
+	_check(is_equal_approx(v.hold_left_s, _capture_rules().capture_hold_s - Battle.TICK), \
+			"a different side resets the timer to a full hold")
+	for i in 199:
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.ENEMY, "the enemy captures after its own 10 s")
+
+
+## Task 009: a militia that recovers from rout is no longer cleared and
+## resets the timer; re-clearing it (here: destroying it) lets the hold run.
+func _test_capture_militia_recovery_resets() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.militia.apply_hits(25)
+	b.player.pos = v.pos
+	for i in 100:  # 5 s of holding
+		b.step(Battle.TICK)
+	_check(v.holding_side == Village.Owner.PLAYER, "the player is holding")
+	# The garrison recovers (task 007 panic ends): the timer resets.
+	v.militia.routed = false
+	v.militia.morale = v.militia.stats.panic_recover_morale
+	v.militia.pos = v.pos
+	for i in 30:
+		b.step(Battle.TICK)
+	_check(not v.militia_cleared(), "a recovered militia is not cleared")
+	_check(v.owner == Village.Owner.NEUTRAL, "a recovered militia blocks the capture")
+	_check(v.holding_side == Village.NO_SIDE and v.hold_left_s == 0.0, \
+			"a recovered militia resets the capture timer")
+	# Rout it again — hard enough to destroy — and the hold completes.
+	v.militia.apply_hits(25)
+	_check(v.militia_cleared(), "a destroyed militia is cleared")
+	b.player.pos = v.pos
+	for i in 200:
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.PLAYER, \
+			"after re-clearing the garrison the hold completes")
+
+
+## Task 009: both sides inside the radius is contested — nobody holds, so
+## nobody captures.
+func _test_capture_contested_both_sides() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.militia.apply_hits(25)
+	b.enemy.reload_left = 999.0  # keep red from shooting the player mid-test
+	b.player.pos = v.pos + Vector2(10.0, 0.0)
+	b.enemy.pos = v.pos + Vector2(-10.0, 0.0)
+	for i in 400:  # 20 s: twice the hold
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.NEUTRAL, \
+			"both sides inside the radius is contested — nobody captures")
+	_check(v.holding_side == Village.NO_SIDE, "no side holds while contested")
+
+
+## Task 009: a captured village can be recaptured by the other side, and
+## holding a village you already own does nothing.
+func _test_capture_recapture_and_own_hold() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.militia.apply_hits(100)  # destroy the garrison: cleared for good
+	b.player.pos = v.pos
+	for i in 200:
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.PLAYER, "the player captures first")
+	# Holding your own village changes nothing.
+	for i in 300:
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.PLAYER, "holding your own village captures nothing")
+	# The enemy takes it back.
+	b.player.pos = Vector2(-400.0, 0.0)
+	b.enemy.pos = v.pos
+	for i in 200:
+		b.step(Battle.TICK)
+	_check(v.owner == Village.Owner.ENEMY, "the enemy can recapture a player village")
+
+
+## Task 009: the militia fires automatically at the nearer regiment in its
+## range, like red does against the player.
+func _test_militia_fires_at_nearest_regiment() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	b.player.pos = v.pos + Vector2(100.0, 0.0)  # inside the militia's 150 m range
+	for i in 10:
+		b.step(Battle.TICK)
+	_check(b.player.soldiers < 120, "the militia fires at a regiment in range")
+	# Beyond the militia's range it holds fire.
+	var b2 := _village_battle()
+	b2.player.pos = b2.villages[0].pos + Vector2(-250.0, 0.0)
+	for i in 10:
+		b2.step(Battle.TICK)
+	_check(b2.player.soldiers == 120, "the militia holds fire beyond its range")
+
+
+## Task 009: a routed militia panics like any regiment — it flees away from
+## the nearest army and recovers with the data/ morale (task 007 rules).
+func _test_militia_panic_flees_and_recovers() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	b.player.pos = v.pos + Vector2(50.0, 0.0)
+	v.militia.apply_hits(25)
+	_check(v.militia.routed, "the garrison routes")
+	var t := 0.0
+	while v.militia.routed and t < 30.0:
+		b.step(Battle.TICK)
+		t += Battle.TICK
+	_check(not v.militia.routed, "the routed garrison recovers")
+	_check(t <= v.militia.stats.panic_s + Battle.TICK, \
+			"the panic ends within the data/ panic_s (%.1f s)" % t)
+	_check(is_equal_approx(v.militia.morale, v.militia.stats.panic_recover_morale), \
+			"the garrison recovers at the data/ morale")
+	_check(v.militia.pos.x < v.pos.x, "the garrison flees away from the player")

@@ -77,6 +77,8 @@ Worked example: 120 men, fresh regiment (morale 95: 65 base + 3 command figures)
 ## Villages and economy
 - **[C2]** Peasants gather wood and stone. Villages produce coal, iron, gold or food, and are taken by defeating their militia. Supplies travel to town on pack horses.
 - **[Ours, first version]** Villages give two things: supplies (recruiting) and powder (shooting). Capture by clearing the militia and holding the center for 10 s. No peasants or buildings yet.
+- **[Ours, task 009]** The first version is implemented. A scenario starts with 3 villages, all neutral, spread between the armies (`game/sim/village.gd`, `game/main.gd`). Each keeps a militia garrison: a `Regiment` with its own stats in `game/data/militia.tres` — 30 soldiers, shorter range (150 m) and lower morale (55) than line infantry, no command figures. The militia fires automatically at the nearer regiment in range, like red does, and panics and recovers like any regiment (task 007).
+- **[Ours, task 009]** Capture: the militia must be cleared (destroyed or routed) AND one side's regiment inside the capture radius (~20 m, `game/data/capture_rules.tres`) for the hold time (10 s). The timer counts down while the same side holds; it pauses when the holder leaves the radius and resumes on return; a different side entering resets it to a full hold for that side; both sides inside is contested and nobody holds; a militia that recovers from rout resets the timer. Holding a village you already own does nothing. The garrison does not respawn when the village changes owner (recruits come in task 011).
 
 ## Winning
 - **[C2]** In skirmish, you win by taking all villages or destroying the enemy's town centers.

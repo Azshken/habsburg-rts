@@ -1,0 +1,40 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://game/data/unit_stats.gd" id="1_stats"]
+
+[resource]
+script = ExtResource("1_stats")
+starting_soldiers = 30
+max_range_m = 150.0
+reload_seconds = 15.0
+morale_base = 55.0
+starting_command_figures = 0
+command_figure_morale = 10.0
+kill_morale_bonus = 1.0
+kills_per_morale_bonus = 5
+morale_per_hit = 1.25
+flank_rear_morale_mult = 1.5
+flank_rear_angle_deg = 60.0
+morale_regen_per_s = 0.25
+rout_morale = 30.0
+panic_speed_mps = 10.0
+panic_s = 20.0
+panic_recover_morale = 40.0
+combat_end_s = 60.0
+fire_hit_morale = 0.5
+march_speed_mps = 3.0
+backward_speed_mps = 1.0
+turn_rate_deg_per_s = 10.0
+formation_change_s = 4.0
+column_march_speed_multiplier = 1.5
+stand_ground_line_idle_s = 60.0
+stand_ground_square_idle_s = 5.0
+stand_ground_morale_reduction = 0.25
+slot_depth_m = 3.0
+slot_width_m = 6.0
+square_slot_spacing_m = 2.0
+line_files = 30
+column_files = 6
+re_form_speed_mps = 6.0
+aim_turn_step_deg = 22.5
+about_face_delay_s = 1.0

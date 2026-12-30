@@ -60,6 +60,7 @@ func _draw() -> void:
 	if battle == null:
 		return
 	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.13, 0.17, 0.12))
+	_draw_villages()
 	_draw_regiment(battle.player, Color(0.33, 0.55, 0.92))
 	_draw_regiment(battle.enemy, Color(0.88, 0.36, 0.28))
 	if _selected:
@@ -144,14 +145,51 @@ func _offset_half_extents(reg: Regiment) -> Vector2:
 	return Vector2(max_along, max_across) * PX_PER_M + SLOT / 2.0 + Vector2(4.0, 4.0)
 
 
-func _draw_regiment(reg: Regiment, color: Color) -> void:
-	var center := _to_screen(reg.pos)
+func _draw_regiment(reg: Regiment, color: Color, with_label := true) -> void:
 	var body_color := color.darkened(0.6) if reg.routed else color
 	# Soldiers stand where the sim says: formation slots (task 008), so a
 	# formation change is visible as they run into their new positions.
 	for i in reg.soldiers:
 		draw_rect(Rect2(_soldier_px(reg, i) - SLOT / 2.0, SLOT), body_color)
-	_draw_label(reg, center)
+	if with_label:
+		_draw_label(reg, _to_screen(reg.pos))
+
+
+## Task 009: villages — owner-coloured house placeholder, capture-radius
+## ring, hold progress, and the militia garrison drawn as soldiers.
+func _draw_villages() -> void:
+	var font := ThemeDB.fallback_font
+	for v in battle.villages:
+		var c := _to_screen(v.pos)
+		var oc := _village_owner_color(v.owner)
+		draw_arc(c, v.capture_radius_m * PX_PER_M, 0.0, TAU, 64, \
+				Color(oc.r, oc.g, oc.b, 0.45), 2.0)
+		draw_rect(Rect2(c - Vector2(16.0, 12.0), Vector2(32.0, 24.0)), oc.darkened(0.45))
+		draw_rect(Rect2(c - Vector2(16.0, 12.0), Vector2(32.0, 24.0)), oc, false, 2.0)
+		draw_string(font, c + Vector2(-19.0, 30.0), "VILLAGE", \
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.9, 0.9, 0.85))
+		if v.holding_side != Village.NO_SIDE and v.militia_cleared() \
+				and v.owner != v.holding_side:
+			var frac := clampf(1.0 - v.hold_left_s / v.capture_hold_s, 0.0, 1.0)
+			draw_rect(Rect2(c + Vector2(-20.0, 34.0), Vector2(40.0 * frac, 4.0)), \
+					Color(0.95, 0.85, 0.35))
+			draw_string(font, c + Vector2(-20.0, 52.0), "HOLDING %.1f s" % v.hold_left_s, \
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.95, 0.85, 0.35))
+		if not v.militia.is_destroyed():
+			_draw_regiment(v.militia, Color(0.72, 0.62, 0.42), false)
+			draw_string(font, _to_screen(v.militia.pos) + Vector2(-26.0, -34.0), \
+					"MILITIA %d" % v.militia.soldiers, \
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.78, 0.6))
+
+
+func _village_owner_color(owner: int) -> Color:
+	match owner:
+		Village.Owner.PLAYER:
+			return Color(0.33, 0.55, 0.92)
+		Village.Owner.ENEMY:
+			return Color(0.88, 0.36, 0.28)
+		_:
+			return Color(0.72, 0.72, 0.66)
 
 
 func _draw_label(reg: Regiment, center: Vector2) -> void:

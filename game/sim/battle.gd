@@ -23,6 +23,11 @@ var winner: Allegiance = Allegiance.NONE
 
 var pending_events: Array[VolleyEvent] = []
 
+## Villages on the field (task 009). Battle.make() itself keeps none — the
+## scenario (main.gd) adds its villages — so the combat rules can be tested
+## on their own.
+var villages: Array[Village] = []
+
 var _accumulator := 0.0
 
 
@@ -117,6 +122,12 @@ func player_change_formation(formation: int) -> void:
 	player.change_formation(formation)
 
 
+## Adds a village to the field (task 009). The scenario sets up three neutral
+## villages spread between the two armies.
+func add_village(v: Village) -> void:
+	villages.append(v)
+
+
 ## Hands the queued view effects to the view and clears the queue.
 func drain_events() -> Array[VolleyEvent]:
 	var out := pending_events
@@ -128,11 +139,43 @@ func _tick(dt: float) -> void:
 	player.tick(dt)
 	enemy.tick(dt)
 	_tick_panic(dt)
+	_tick_villages(dt)
 	# Red fires automatically whenever it is ready.
 	var hits := enemy.fire_volley(player, distance_m, rng)
 	if hits > 0:
 		pending_events.append(VolleyEvent.make(Allegiance.ENEMY, hits))
 	_check_end()
+
+
+## Villages (task 009): the militia garrison ticks, panics and fires like any
+## regiment, and the capture hold advances. Militia volleys queue no view
+## events — the flash lines are drawn between the two armies' regiments.
+func _tick_villages(dt: float) -> void:
+	for v in villages:
+		v.militia.tick(dt)
+		if v.militia.routed:
+			_tick_panic_one(v.militia, _nearest_regiment(v.militia), dt)
+		_tick_militia_fire(v)
+		v.update_capture(dt, player, enemy)
+
+
+## The nearest of the two armies' regiments — the militia's target for firing
+## and its threat for panic.
+func _nearest_regiment(r: Regiment) -> Regiment:
+	return player if r.pos.distance_to(player.pos) <= r.pos.distance_to(enemy.pos) else enemy
+
+
+## The militia fires automatically at the nearer regiment in its range, like
+## red does against the player.
+func _tick_militia_fire(v: Village) -> void:
+	var m := v.militia
+	if m.is_destroyed() or m.routed:
+		return
+	var target := _nearest_regiment(m)
+	var dist := m.pos.distance_to(target.pos)
+	if dist > m.stats.max_range_m:
+		return
+	m.fire_volley(target, dist, rng)
 
 
 ## End condition (task 005, unchanged by task 007): a rout alone no longer

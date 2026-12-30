@@ -2,7 +2,7 @@
 Keep this file under 60 lines. Replace old detail instead of adding to it.
 
 ## Now
-- 009 villages — subagent running. Then 010 powder & supplies, 011 recruits, one subagent at a time, no playtest pauses: the user playtests the 009–011 batch afterwards and we fix from notes (workflow change 2026-12-30).
+- 010 powder & supplies — subagent running. Then 011 recruits. One subagent at a time, no playtest pauses: the user playtests the 009–011 batch afterwards and we fix from notes (workflow change 2026-12-30).
 
 ## Done
 - First prototype: a simple game runs
@@ -14,6 +14,7 @@ Keep this file under 60 lines. Replace old detail instead of adding to it.
 - Task 006: formations (line/column/square) — 4 s change time, no bonus while changing, column 1.5× march speed, square cannot move; stand-ground (60 s idle line / 5 s idle square → 25% less morale loss). Keys 1/2/3, HUD shows formation. Playtested, works.
 - Task 007: rally removed — rout → panic, flees at 10 m/s until out of enemy range or 20 s, then halts, control returns, morale 40. Backward march 1.0 m/s. Morale regen 0.25/s only outside combat (combat ends 60 s after last shot); +0.5 per hit landed while firing. Playtested, works. Note: enemy never pursues, so scenario battles stalemate — tests updated to assert that; pursuit is a possible follow-up.
 - Task 008: visible formation changes — soldiers run into slot layouts during the 4 s change; re-form outlives the window until the last soldier arrives; compact square (2.0 m spacing); casualties close ranks into the adapted layout; fixed formation change aborting on depleted regiments. Playtested, works.
+- Task 009: villages — 3 neutral villages, militia garrisons (30 men), capture = clear militia + hold centre 10 s (timer pauses when the holder leaves, resets on side change), ownership HUD. Playtest pending in the 009–011 batch.
 
 ## Next
 - Plan (2026-12-30, from `docs/C2_MODDING_REFERENCE.md`): Phase A base strategy game — 009 villages + capture (brief written), 010 powder & supplies, 011 recruits, 012 victory/defeat, 013 minimal enemy AI. Phase B individual units — unit-type stat blocks (fusilier three-zone fire from the reference), cavalry, artillery.

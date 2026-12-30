@@ -26,12 +26,24 @@ func _ready() -> void:
 
 func _restart() -> void:
 	_battle = Battle.make()
+	_setup_villages(_battle)
 	_view.battle = _battle
 	_sent_move = Vector2.ZERO
 	_sent_turn = 0.0
 	_prev_q = false
 	_prev_e = false
 	_prev_shift = false
+
+
+## Task 009: the scenario starts with three neutral villages spread between
+## the two armies. Each keeps a militia garrison; capture follows the
+## GAME_MECHANICS "Villages and economy" rules in sim/village.gd.
+func _setup_villages(b: Battle) -> void:
+	var militia_stats := preload("res://game/data/militia.tres") as UnitStats
+	var rules := preload("res://game/data/capture_rules.tres") as CaptureRules
+	var spots: Array[Vector2] = [Vector2(0.0, -70.0), Vector2.ZERO, Vector2(0.0, 70.0)]
+	for spot in spots:
+		b.add_village(Village.make(spot, militia_stats, rules.capture_radius_m, rules.capture_hold_s))
 
 
 func _unhandled_input(event: InputEvent) -> void:

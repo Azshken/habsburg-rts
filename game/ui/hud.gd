@@ -5,6 +5,7 @@ extends CanvasLayer
 
 var _info: Label
 var _morale: Label
+var _villages: Label
 var _result: Label
 var _battle: Battle
 
@@ -25,6 +26,13 @@ func _ready() -> void:
 	_morale.add_theme_color_override("font_color", Color(0.92, 0.92, 0.86))
 	add_child(_morale)
 
+	# Task 009: village ownership counts, under the morale lines.
+	_villages = Label.new()
+	_villages.position = Vector2(16, 160)
+	_villages.add_theme_font_size_override("font_size", 20)
+	_villages.add_theme_color_override("font_color", Color(0.92, 0.92, 0.86))
+	add_child(_villages)
+
 	_result = Label.new()
 	_result.position = Vector2(0, 240)
 	_result.size = Vector2(1280, 240)
@@ -39,6 +47,7 @@ func _ready() -> void:
 func refresh(b: Battle) -> void:
 	_battle = b
 	_morale.text = _morale_line("BLUE", b.player) + "\n" + _morale_line("RED", b.enemy)
+	_villages.text = _village_line(b)
 	_result.visible = b.over
 	if not b.over:
 		return
@@ -61,6 +70,22 @@ func _morale_line(regiment_name: String, r: Regiment) -> String:
 	if r.routed:
 		line += " · ROUTED — breaking away (%.0f s)" % r.panic_left_s
 	return line
+
+
+## Task 009: how many villages each side owns.
+func _village_line(b: Battle) -> String:
+	var neutral := 0
+	var blue := 0
+	var red := 0
+	for v in b.villages:
+		match v.owner:
+			Village.Owner.PLAYER:
+				blue += 1
+			Village.Owner.ENEMY:
+				red += 1
+			_:
+				neutral += 1
+	return "Villages — neutral %d · blue %d · red %d" % [neutral, blue, red]
 
 
 func _unhandled_input(event: InputEvent) -> void:
