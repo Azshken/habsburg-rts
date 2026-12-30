@@ -51,6 +51,15 @@ func _initialize() -> void:
 	_test_volley_spends_powder()
 	_test_no_powder_player_cannot_fire()
 	_test_no_powder_enemy_cannot_fire()
+	_test_recruit_data()
+	_test_reinforce_adds_and_widens_layout()
+	_test_recruit_charges_per_soldier_added()
+	_test_recruit_partial_reinforcement()
+	_test_recruit_cap_enforced()
+	_test_recruit_requires_owned_village()
+	_test_recruit_requires_radius()
+	_test_recruit_requires_not_routed()
+	_test_player_recruit_order()
 	if _failures == 0:
 		print("PASS: %d checks, 0 failures" % _checks)
 		quit(0)
@@ -1213,3 +1222,183 @@ func _test_no_powder_enemy_cannot_fire() -> void:
 	b.powder_enemy = e.powder_per_volley
 	b.step(Battle.TICK)
 	_check(b.enemy.reload_left > 0.0, "red fires again once it has powder")
+
+
+## Task 011: the recruit values live in data/ (economy.tres), never in logic.
+func _test_recruit_data() -> void:
+	var e := _economy()
+	_check(is_equal_approx(e.recruit_cost_per_soldier, 25.0), \
+			"a recruit costs 25 supplies (C2 reference: 20 food + 5 iron per man)")
+	_check(e.recruit_max_soldiers == 120, \
+			"the regiment cap is 120 men (data/)")
+
+
+## Task 011: Regiment.reinforce adds men and widens the layout: every soldier
+## has a slot and a re-form target, and the new men start at the regiment
+## centre — they run out to their slots, never teleport (task 008 rule).
+func _test_reinforce_adds_and_widens_layout() -> void:
+	var r := Regiment.create(_stats(), Vector2.RIGHT)
+	r.apply_hits(40)  # 80 men
+	_check(r.soldiers == 80, "casualties left 80 men")
+	r.reinforce(20)
+	_check(r.soldiers == 100, "reinforce adds the men")
+	_check(r.soldier_offsets.size() == 100, "the layout widens to the new count")
+	_check(r.re_form_targets.size() == 100, "every man gets a re-form target")
+	var slots := r.formation_slots(r.formation)
+	for i in 100:
+		_check(slots.has(r.re_form_targets[i]), \
+				"re-form targets are real formation slots")
+	for i in range(80, 100):
+		_check(r.soldier_offsets[i] == Vector2.ZERO, \
+				"recruits start at the regiment centre (no teleporting)")
+	r.reinforce(0)
+	_check(r.soldiers == 100, "reinforce(0) changes nothing")
+
+
+## Task 011: recruiting charges recruit_cost_per_soldier per soldier actually
+## added, from the recruiting side's supplies only.
+func _test_recruit_charges_per_soldier_added() -> void:
+	var b := _village_battle()
+	var e := _economy()
+	var v := b.villages[0]
+	v.owner = Village.Owner.PLAYER
+	b.player.pos = v.pos
+	b.player.apply_hits(50)  # 70 men; room for 50 more
+	var added := b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	# 50 supplies at 25 per man: exactly 2 men.
+	_check(added == 2, "the stockpile buys 2 men at 25 supplies each")
+	_check(b.player.soldiers == 72, "the 2 recruits joined the regiment")
+	_check(is_equal_approx(b.supplies_player, 0.0), \
+			"the cost is charged per man actually added")
+	_check(is_equal_approx(b.supplies_enemy, e.starting_supplies), \
+			"recruiting does not touch the enemy stockpile")
+
+
+## Task 011: partial reinforcement — spend what the stockpile allows, up to
+## the cap; a stockpile below one man's cost recruits nothing and spends
+## nothing.
+func _test_recruit_partial_reinforcement() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.owner = Village.Owner.PLAYER
+	b.player.pos = v.pos
+	b.player.apply_hits(50)  # 70 men
+	b.supplies_player = 60.0  # 2 full men + 10 left over
+	var added := b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 2, "60 supplies buy 2 men (floor of 60/25)")
+	_check(b.player.soldiers == 72, "the recruits joined")
+	_check(is_equal_approx(b.supplies_player, 10.0), \
+			"only the charged cost is spent, the rest stays")
+	# 10 supplies left: below the cost of one man — nothing happens.
+	added = b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 0, "less than one man's cost recruits nothing")
+	_check(is_equal_approx(b.supplies_player, 10.0), "a blocked recruit spends nothing")
+	_check(b.player.soldiers == 72, "a blocked recruit adds no men")
+
+
+## Task 011: the cap — casualties can be replaced but never pushed past
+## recruit_max_soldiers; a full regiment recruits nothing.
+func _test_recruit_cap_enforced() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.owner = Village.Owner.PLAYER
+	b.player.pos = v.pos
+	# A full regiment (120/120) has no room at all.
+	var added := b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 0, "a full regiment recruits nothing")
+	_check(is_equal_approx(b.supplies_player, _economy().starting_supplies), \
+			"a blocked recruit spends no supplies")
+	# 10 men down: room for exactly 10, even with a huge stockpile.
+	b.player.apply_hits(10)
+	b.supplies_player = 10000.0
+	added = b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 10, "the cap limits the reinforcement to the missing men")
+	_check(b.player.soldiers == 120, "the regiment is back to the cap, not past it")
+	_check(is_equal_approx(b.supplies_player, 10000.0 - 250.0), \
+			"only the men actually added are charged")
+	added = b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 0, "at the cap, no more recruits")
+
+
+## Task 011: recruiting needs a village the regiment's side owns — a neutral
+## or enemy-held village refuses. The rule is side-symmetric: the enemy may
+## recruit at its own village (red's AI starts using it in a later task).
+func _test_recruit_requires_owned_village() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	b.player.pos = v.pos
+	b.player.apply_hits(50)
+	var added := b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 0, "a neutral village cannot recruit")
+	_check(b.player.soldiers == 70, "a blocked recruit adds no men")
+	v.owner = Village.Owner.ENEMY
+	added = b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 0, "an enemy-held village cannot recruit for the player")
+	# The enemy recruits at its own village.
+	b.enemy.pos = v.pos
+	b.enemy.apply_hits(50)
+	b.supplies_enemy = 100.0
+	added = b.recruit(Battle.Allegiance.ENEMY, b.enemy, v)
+	_check(added == 4, "the enemy recruits at its own village (100 supplies = 4 men)")
+	_check(b.enemy.soldiers == 74, "the enemy's recruits joined")
+	_check(is_equal_approx(b.supplies_enemy, 0.0), "the enemy is charged per man added")
+
+
+## Task 011: the regiment must stand within the village's capture radius to
+## recruit there — the same radius as capturing (task 009).
+func _test_recruit_requires_radius() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.owner = Village.Owner.PLAYER
+	b.player.apply_hits(50)
+	b.player.pos = v.pos + Vector2(v.capture_radius_m + 5.0, 0.0)
+	var added := b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 0, "outside the capture radius, no recruiting")
+	_check(b.player_recruit_village() == null, \
+			"no recruit target outside the radius")
+	b.player.pos = v.pos + Vector2(v.capture_radius_m - 1.0, 0.0)
+	_check(b.player_recruit_village() == v, \
+			"inside the radius the village is the recruit target")
+	added = b.player_recruit()
+	_check(added == 2, "inside the radius the player recruits via the order")
+
+
+## Task 011: a routed regiment cannot recruit — it is breaking away, not
+## standing at the village.
+func _test_recruit_requires_not_routed() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]
+	v.owner = Village.Owner.PLAYER
+	b.player.pos = v.pos
+	b.player.apply_hits(100)  # routs the regiment (morale far below rout_morale)
+	_check(b.player.routed, "the regiment is routed")
+	var added := b.recruit(Battle.Allegiance.PLAYER, b.player, v)
+	_check(added == 0, "a routed regiment cannot recruit")
+	_check(b.player.soldiers == 20, "a routed recruit adds no men")
+	_check(is_equal_approx(b.supplies_player, _economy().starting_supplies), \
+			"a routed recruit spends no supplies")
+
+
+## Task 011: the player order (key V) finds the nearest owned village within
+## radius and recruits there; with none nearby it does nothing.
+func _test_player_recruit_order() -> void:
+	var b := _village_battle()
+	var v := b.villages[0]  # at (0, 0)
+	b.player.apply_hits(50)
+	_check(b.player_recruit() == 0, "with no owned village nearby, V does nothing")
+	v.owner = Village.Owner.PLAYER
+	# A second owned village 30 m east; the player stands between them,
+	# inside both radii — the nearer one is the recruit target.
+	var v2 := Village.make(Vector2(30.0, 0.0), _militia_stats(), \
+			_capture_rules().capture_radius_m, _capture_rules().capture_hold_s)
+	v2.owner = Village.Owner.PLAYER
+	b.add_village(v2)
+	b.player.pos = Vector2(14.0, 0.0)  # 14 m from v, 16 m from v2
+	_check(b.player_recruit_village() == v, \
+			"the nearest owned village in radius is the target")
+	b.player.pos = v.pos
+	var added := b.player_recruit()
+	_check(added == 2, "at an owned village V recruits as much as the stockpile allows")
+	_check(b.player.soldiers == 72, "the recruits joined via the order")
+	_check(is_equal_approx(b.supplies_player, 0.0), \
+			"the order charges the data/ cost per man added")

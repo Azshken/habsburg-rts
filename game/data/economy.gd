@@ -16,3 +16,10 @@ extends Resource
 ## Powder one volley consumes from the shooter's stockpile (C2 reference:
 ## 5 coal per shot). A side with less than this cannot fire.
 @export var powder_per_volley: float = 5.0
+## Recruit (task 011): supplies spent per soldier added when a regiment
+## reinforces at an owned village. C2 reference (Austrian fusilier PRICE):
+## 20 food + 5 iron = 25 resources per man — our starting value, untested.
+@export var recruit_cost_per_soldier: float = 25.0
+## Hard cap on a regiment's size (task 011): reinforcements replace
+## casualties but never push a regiment past this. 120 = one full squad.
+@export var recruit_max_soldiers: int = 120

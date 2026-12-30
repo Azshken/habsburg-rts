@@ -9,3 +9,5 @@ starting_supplies = 50.0
 powder_per_village_per_s = 0.5
 supplies_per_village_per_s = 1.0
 powder_per_volley = 5.0
+recruit_cost_per_soldier = 25.0
+recruit_max_soldiers = 120

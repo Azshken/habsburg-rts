@@ -61,6 +61,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_X:
 				if event.pressed:
 					_battle.player_stop()
+			KEY_V:
+				if event.pressed:
+					_battle.player_recruit()
 
 
 func _process(delta: float) -> void:

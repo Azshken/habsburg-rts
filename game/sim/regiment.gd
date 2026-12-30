@@ -356,19 +356,32 @@ func fire_volley(target: Regiment, distance_m: float, rng: RandomNumberGenerator
 func apply_hits(hits: int, morale_mult: float = 1.0) -> void:
 	_start_combat()
 	soldiers = maxi(0, soldiers - hits)
-	_adapt_to_casualties()
+	_adapt_layout()
 	var stand_ground_mult := 1.0 - stats.stand_ground_morale_reduction if stand_ground_active else 1.0
 	morale -= float(hits) * stats.morale_per_hit * morale_mult * stand_ground_mult
 	if morale <= stats.rout_morale:
 		_enter_panic()
 
 
-## Casualties re-form the survivors (task 008 follow-up): the layout adapts
-## to the regiment's current soldier count, so idle soldiers always stand on
+## Recruit (task 011): adds `count` men and widens the layout to the new
+## count. The cap and the supplies cost are enforced by Battle.recruit —
+## the rule owner; this method only adds. New soldiers start at the regiment
+## centre (their empty slots) and run out to their formation slots — no
+## teleporting (task 008 rule).
+func reinforce(count: int) -> void:
+	if count <= 0:
+		return
+	soldiers += count
+	_adapt_layout()
+
+
+## The layout adapts to the regiment's current soldier count (task 008
+## follow-up, reused by the task 011 recruits): casualties re-form the
+## survivors and recruits widen the ranks, so idle soldiers always stand on
 ## formation_slots(soldiers) and a formation order can never mismatch the
-## full-strength slots of a depleted regiment. A pending change keeps its
-## target formation, now adapted to the surviving count.
-func _adapt_to_casualties() -> void:
+## slots of a depleted or reinforced regiment. A pending change keeps its
+## target formation, now adapted to the current count.
+func _adapt_layout() -> void:
 	soldier_offsets.resize(soldiers)
 	if soldiers <= 0:
 		re_form_targets = PackedVector2Array()

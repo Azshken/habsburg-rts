@@ -31,7 +31,8 @@ var villages: Array[Village] = []
 ## Powder and supplies per side (task 010). Villages owned by a side produce
 ## both per second (data/); every volley that fires spends powder_per_volley
 ## from the shooter's stockpile — a side with less cannot fire (no hits, no
-## reload). Supplies only accumulate for now; spending them is task 011.
+## reload). Supplies are spent by recruiting (task 011):
+## recruit_cost_per_soldier per soldier added at an owned village.
 ## No stockpile cap yet (follow-up).
 var economy: EconomyRules
 var powder_player: float = 0.0
@@ -144,6 +145,76 @@ func player_change_formation(formation: int) -> void:
 ## villages spread between the two armies.
 func add_village(v: Village) -> void:
 	villages.append(v)
+
+
+## Recruit (task 011): reinforce a regiment at a village it owns. Gates: the
+## village must be owned by the regiment's side, the regiment must stand
+## within the village's capture radius, and it must not be routed or
+## destroyed. Cost is charged per soldier actually added
+## (economy.recruit_cost_per_soldier supplies). Partial reinforcement is
+## allowed: spend what the stockpile allows, up to economy.recruit_max_soldiers
+## — casualties can be replaced but never pushed past the cap. Returns the
+## number of soldiers added (0 when nothing could be reinforced).
+func recruit(side: int, r: Regiment, v: Village) -> int:
+	if over or r == null or v == null:
+		return 0
+	if r.is_destroyed() or r.routed:
+		return 0
+	var owner: int
+	match side:
+		Allegiance.PLAYER:
+			owner = Village.Owner.PLAYER
+		Allegiance.ENEMY:
+			owner = Village.Owner.ENEMY
+		_:
+			return 0
+	if v.owner != owner:
+		return 0
+	if r.pos.distance_to(v.pos) > v.capture_radius_m:
+		return 0
+	var room := economy.recruit_max_soldiers - r.soldiers
+	if room <= 0:
+		return 0
+	var stock := supplies_player if side == Allegiance.PLAYER else supplies_enemy
+	var cost := economy.recruit_cost_per_soldier
+	var affordable := int(floor(stock / cost))
+	var added := mini(room, affordable)
+	if added <= 0:
+		return 0
+	if side == Allegiance.PLAYER:
+		supplies_player -= float(added) * cost
+	else:
+		supplies_enemy -= float(added) * cost
+	r.reinforce(added)
+	return added
+
+
+## The village the player regiment can recruit at right now, or null: the
+## nearest village owned by the player that lies within its capture radius.
+## Used by player_recruit and the HUD recruit hint (task 011).
+func player_recruit_village() -> Village:
+	var best: Village = null
+	var best_dist := INF
+	for v in villages:
+		if v.owner != Village.Owner.PLAYER:
+			continue
+		var d := player.pos.distance_to(v.pos)
+		if d <= v.capture_radius_m and d < best_dist:
+			best = v
+			best_dist = d
+	return best
+
+
+## Player order (key V, task 011): reinforce the blue regiment at an owned
+## village it stands near. See recruit() for the rules; returns the soldiers
+## added.
+func player_recruit() -> int:
+	if over:
+		return 0
+	var v := player_recruit_village()
+	if v == null:
+		return 0
+	return recruit(Allegiance.PLAYER, player, v)
 
 
 ## Fires shooter at target only if it has the powder for it (task 010):
